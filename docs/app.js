@@ -1,4 +1,4 @@
-/* PulseNotes AI - docs/app.js (v4: Dual-Brain Groq + Google Gemini Synthesis -> 1 Unified Textbook) */
+/* PulseNotes AI - docs/app.js (v5: Simple, Easy Exam Notes + Dual-Brain Groq & Gemini Synthesis) */
 /* Viswesh & Team, Dept of CSE */
 (function () {
   'use strict';
@@ -13,10 +13,9 @@
   var GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
 
   var GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
-  var GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  var GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 
   var MAX_HISTORY = 8;
-  var SVG_NS = 'http://www.w3.org/2000/svg';
 
   /* ---------- Element map ---------- */
   function $(id) { return document.getElementById(id); }
@@ -155,7 +154,7 @@
     btn.addEventListener('click', function () {
       var updated = promptForKeys(true);
       if (updated.groq && updated.gemini) {
-        setStatus('Both Groq and Gemini keys saved! Dual-Brain mode ready.', 'ok');
+        setStatus('Both Groq and Gemini keys saved! Dual-Brain Simple Notes ready.', 'ok');
       } else if (updated.groq || updated.gemini) {
         setStatus('1 API key saved. Add the second key anytime for Dual-Brain synthesis.', 'ok');
       }
@@ -289,13 +288,14 @@
   }
 
   /* =====================================================
-     3. DUAL-BRAIN PARALLEL RUNNER + SINGLE-ANSWER MERGER
+     3. DUAL-BRAIN PARALLEL RUNNER + SIMPLE SINGLE-ANSWER MERGER
      ===================================================== */
   function buildMergeMessages(topic, subject, expectedPages, draftA, draftB) {
     var sys = [
-      'You are a Chief University Textbook Editor.',
+      'You are a friendly, clear exam-prep tutor.',
       'You are given two independent drafts (Draft A from Groq and Draft B from Google Gemini) on the exact same topic.',
-      'Your job is to evaluate both drafts, verify all equations, derivations, diagrams, and numerical solutions, resolve any differences, and produce ONE single authoritative final textbook edition.'
+      'Combine the clearest, easiest-to-understand explanations from both into ONE simple, beginner-friendly final set of notes.',
+      'Remove heavy academic jargon, long complex derivations, and unnecessary clutter.'
     ].join(' ');
 
     var usr = [
@@ -303,15 +303,16 @@
       subject ? ('SUBJECT: ' + subject) : '',
       'TARGET PAGE COUNT: Exactly ' + expectedPages + ' pages separated by ---PAGE---.',
       '',
-      'SYNTHESIS INSTRUCTIONS:',
-      '- Compare Draft A and Draft B carefully. Keep the clearest definitions, most accurate derivations, best worked examples/problems, best <svg> diagram/graph or Markdown table, and strongest exam questions/bits.',
-      '- If one draft has a math/logic mistake and the other is accurate, use the accurate one.',
-      '- Output ONLY ONE unified textbook edition—NEVER side-by-side, NEVER mention Draft A, Draft B, Groq, or Gemini.',
-      '- Preserve ALL formatting rules strictly:',
+      'SIMPLE MERGE RULES:',
+      '- Pick the simplest, clearest **Definition:**, easiest **Key Points**, clearest **Example**s, and best exam questions/bits from Draft A and Draft B.',
+      '- Keep sentences short, direct, and easy for a student to memorize before an exam.',
+      '- Output ONLY ONE unified set of notes—NEVER side-by-side, NEVER mention Draft A, Draft B, Groq, or Gemini.',
+      '- NEVER output any <svg> diagrams or complex charts.',
+      '- Keep formatting strictly clean:',
       '  * Separate pages with a line containing exactly ---PAGE---.',
-      '  * NO page numbers ("Page 1", "1/5") anywhere.',
-      '  * NO section headings ("## ", "### ", "1. Introduction", "Conclusion"). Use bold inline labels (**Definition:**, **Example 1:**, **Problem 1:**, **Solution:**).',
-      '  * Put important formulas on "> " lines using plain text + unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). No $ signs.',
+      '  * NO page numbers ("Page 1", "1/3") anywhere.',
+      '  * NO section headings ("## ", "### ", "1. Introduction", "Conclusion"). Use bold inline labels (**Definition:**, **Simple Explanation:**, **Key Points:**, **Example 1:**, **Important Formula:**).',
+      '  * Put any key formula on a "> " line using plain text + unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). No $ signs.',
       '  * Keep the very last page strictly for Important Questions & Exam Bits + Answer Key only.',
       '',
       '=== DRAFT A (GROQ) ===',
@@ -341,25 +342,22 @@
       throw errors[0] || new Error('Both AI brains failed to respond.');
     }
 
-    // Single brain succeeded (either only 1 key configured, or 1 API hit rate limit)
     if (fulfilled.length === 1) {
       return {
         text: fulfilled[0].text,
-        modeLabel: fulfilled[0].source + ' (Single Brain)'
+        modeLabel: fulfilled[0].source + ' (Simple Mode)'
       };
     }
 
-    // Both Groq & Gemini succeeded -> Synthesize into ONE unified final answer
-    setStatus('Both brains answered! Merging Groq + Gemini into 1 unified textbook answer...', 'busy');
+    setStatus('Both brains answered! Simplifying & merging Groq + Gemini into 1 easy answer...', 'busy');
     var mergeMsgs = buildMergeMessages(topic, subject, expectedPages, fulfilled[0].text, fulfilled[1].text);
 
-    // Prefer Gemini for synthesis (large context window), fallback to Groq, fallback to richer draft
     if (keys.gemini) {
       try {
-        var mergedG = await callGemini(keys.gemini, mergeMsgs, maxTokens + 800, 0.2);
+        var mergedG = await callGemini(keys.gemini, mergeMsgs, maxTokens + 600, 0.2);
         return {
           text: mergedG.text,
-          modeLabel: 'Dual-Brain Synthesis (Groq + Google Gemini \u2192 1 Unified Answer)'
+          modeLabel: 'Dual-Brain Simple Notes (Groq + Gemini \u2192 1 Easy Answer)'
         };
       } catch (e1) { /* fallback below */ }
     }
@@ -368,16 +366,15 @@
         var mergedQ = await callGroq(keys.groq, mergeMsgs, maxTokens, 0.2);
         return {
           text: mergedQ.text,
-          modeLabel: 'Dual-Brain Synthesis (Groq + Google Gemini \u2192 1 Unified Answer)'
+          modeLabel: 'Dual-Brain Simple Notes (Groq + Gemini \u2192 1 Easy Answer)'
         };
       } catch (e2) { /* fallback below */ }
     }
 
-    // If synthesis step hit rate limit, pick the draft closest to expected page count / richer content
-    var best = fulfilled[0].text.length >= fulfilled[1].text.length ? fulfilled[0] : fulfilled[1];
+    var best = fulfilled[0].text.length <= fulfilled[1].text.length ? fulfilled[0] : fulfilled[1];
     return {
       text: best.text,
-      modeLabel: 'Dual-Brain Best Pick (' + best.source + ')'
+      modeLabel: 'Dual-Brain Simple Pick (' + best.source + ')'
     };
   }
 
@@ -409,176 +406,120 @@
   }
 
   /* =====================================================
-     5. SMART TOPIC ANALYZER (PAGES + DIAGRAMS/GRAPHS/TABLES)
+     5. SIMPLE TOPIC PLANNER (COMPACT & LIGHTWEIGHT)
      ===================================================== */
-  async function analyzeTopicPlan(keys, topic, subject, chosenVal) {
-    var sys = 'You are an engineering textbook planner. Reply with ONE valid JSON object only, no markdown fences.';
-    var usr = [
-      'Analyze this topic for university handwritten textbook notes (minimum 2 pages, maximum 10 pages):',
-      'Topic: ' + topic,
-      subject ? ('Subject: ' + subject) : '',
-      chosenVal !== 'auto' ? ('User fixed total pages to: ' + chosenVal) : 'Decide ideal page count between 2 and 10.',
-      '',
-      'Rules:',
-      '1. Page count (if auto): Narrow definition/single law -> 2-3 pages; standard concept with derivation & examples -> 4-6 pages; heavy chapter with multiple subtopics, derivations & numericals -> 7-10 pages.',
-      '2. Adaptive visuals: Decide ONLY what genuinely helps understand THIS topic:',
-      '   - Use "diagram" if it involves architecture, circuits, block flows, cycles, memory/data structures, or physical setups.',
-      '   - Use "graph" if it involves V-I curves, waveforms, time/frequency response, complexity curves, or plotted relationships.',
-      '   - Use "table" if it compares types, modes, protocols, properties, or cases.',
-      '   - Use "code" if it is a programming/algorithmic topic.',
-      '   - If none of diagram/graph/table/code is needed (purely descriptive/theoretical), return ["prose_only"] and do NOT force any diagram, graph, or table.',
-      'Return JSON: {"pages": 2..10, "level": "Compact|Standard|Heavy Chapter", "visuals": ["diagram","graph","table","code","prose_only"], "visual_plan": "short instruction on exact diagram/graph/table to draw, or none", "reason": "one crisp sentence explaining page count and chosen formats"}'
-    ].join('\n');
+  function decideSimplePlan(topic, chosenVal) {
+    var lower = topic.toLowerCase();
+    var isComparison = /\b(vs|versus|difference|compare|comparison|types of)\b/.test(lower);
+    var isCoding = /\b(program|code|algorithm|c\+\+|python|java|array|pointer|loop|function|sort|search|linked list|stack|queue)\b/.test(lower);
 
-    var msgs = [{ role: 'system', content: sys }, { role: 'user', content: usr }];
-
-    try {
-      var res = keys.gemini
-        ? await callGemini(keys.gemini, msgs, 320, 0.1)
-        : await callGroq(keys.groq, msgs, 280, 0.1);
-      var m = res.text.match(/\{[\s\S]*\}/);
-      var obj = JSON.parse(m ? m[0] : res.text);
-      var p = chosenVal !== 'auto'
-        ? Math.max(2, Math.min(10, parseInt(chosenVal, 10) || 5))
-        : Math.max(2, Math.min(10, parseInt(obj.pages, 10) || 5));
-      var lvl = String(obj.level || (p <= 3 ? 'Compact' : p >= 7 ? 'Heavy Chapter' : 'Standard'));
-      var visuals = Array.isArray(obj.visuals) && obj.visuals.length ? obj.visuals.map(String) : ['prose_only'];
-      var visualPlan = String(obj.visual_plan || '').trim();
-      var rsn = String(obj.reason || '').trim();
-      var fmtTag = visuals.indexOf('prose_only') >= 0
-        ? 'Continuous textbook prose, formulas & worked problems'
-        : ('Includes ' + visuals.join(' + '));
-
-      return {
-        pages: p,
-        level: lvl,
-        visuals: visuals,
-        visualPlan: visualPlan,
-        fmtTag: fmtTag,
-        reason: rsn
-      };
-    } catch (e) {
-      if (e && (e.status === 401 || e.status === 403)) throw e;
-      var fallbackP = chosenVal !== 'auto' ? (parseInt(chosenVal, 10) || 5) : 5;
-      return {
-        pages: fallbackP,
-        level: fallbackP <= 3 ? 'Compact' : fallbackP >= 7 ? 'Heavy Chapter' : 'Standard',
-        visuals: ['auto'],
-        visualPlan: 'Include a clean diagram, graph, or comparison table ONLY if helpful for this topic; otherwise use pure textbook theory, examples, and problems.',
-        fmtTag: 'Adaptive textbook formats',
-        reason: 'Pages 1–' + (fallbackP - 1) + ' cover theory, examples & problems; Page ' + fallbackP + ' covers Important Questions & Bits.'
-      };
+    var p = 3;
+    if (chosenVal !== 'auto') {
+      p = Math.max(2, Math.min(10, parseInt(chosenVal, 10) || 3));
+    } else {
+      // Keep auto mode crisp and simple: 2-3 pages for normal topics, 4 pages for broader ones
+      p = topic.length > 42 || /\b(and|&|types|classification|applications)\b/.test(lower) ? 4 : 3;
     }
+
+    var extraHint = isComparison
+      ? 'Include ONE tiny, simple 2-column comparison table (max 4-5 short rows) if helpful.'
+      : isCoding
+        ? 'Include ONE short, beginner-friendly code snippet (max 10 lines) if helpful.'
+        : 'Use plain paragraphs and simple bullet points ONLY—no tables and no diagrams.';
+
+    return {
+      pages: p,
+      extraHint: extraHint,
+      summary: 'Simple Notes Mode (' + p + ' Pages): Easy definitions, bullet points & simple examples on Pages 1–' +
+        (p - 1) + '; Important Questions & Bits on Page ' + p + '.'
+    };
   }
 
-  function visualDirective(scope) {
-    if (scope.visuals.indexOf('prose_only') >= 0) {
-      return [
-        'VISUAL FORMAT RULE:',
-        '- This topic does NOT need a diagram, graph, or table. Do NOT draw any <svg> and do NOT force any table.',
-        '- Continue naturally with rich textbook paragraphs, definitions, formulas, worked examples, and solved problems.'
-      ].join('\n');
-    }
+  function simpleFormatRules(plan) {
     return [
-      'ADAPTIVE VISUAL FORMAT RULE (USE ONLY WHERE HELPFUL):',
-      '- Recommended formats for this topic: ' + scope.visuals.join(', ') + (scope.visualPlan ? (' (' + scope.visualPlan + ')') : '') + '.',
-      '- Include these formats naturally inside the theory pages ONLY where they clarify the concept; continue smoothly with textbook prose, examples, and problems.',
-      '- For Comparison Tables: use standard Markdown | col1 | col2 | tables.',
-      '- For Code Examples: use fenced ``` code blocks.',
-      '- For Diagrams OR Graphs (max 1 <svg> per page, only if needed):',
-      '  * Output raw <svg viewBox="0 0 640 320"> (do NOT wrap in code fences).',
-      '  * Allowed elements ONLY: svg, g, line, path, rect, circle, ellipse, polygon, polyline, text, tspan.',
-      '  * Every line/curve/box uses stroke="#1e3a8a" stroke-width="2" fill="none" (use stroke-dasharray="5,5" for gridlines/asymptotes, and small <circle r="4" fill="#c4161c"> for key plotted points).',
-      '  * If drawing a Graph: draw clear X and Y axes with arrowheads, axis titles, tick marks/values, and a smooth curve (<path> or <polyline>).',
-      '  * If drawing a Diagram: use <rect rx="6"> boxes connected by lines with two-line arrowheads.',
-      '  * All <text> elements must use font-size="14" text-anchor="middle" (no fill attribute) and stay well inside 0..640 x 0..320.'
-    ].join('\n');
-  }
-
-  function commonFormatRules(scope) {
-    return [
-      'STRICT TEXTBOOK FORMAT RULES:',
-      '- Output ONLY the handwritten textbook content. No intro chatter, no closing remarks.',
+      'STRICT SIMPLE NOTES FORMAT RULES:',
+      '- Write in simple, plain, beginner-friendly English. Avoid heavy jargon, long complex derivations, and walls of dense text.',
+      '- Keep paragraphs short (2 to 4 lines max) and use clear bullet points so any student can read and remember fast.',
+      '- Output ONLY the notes content. No intro chatter, no closing remarks.',
       '- Separate pages with a line containing exactly ---PAGE--- (and nothing else on that line).',
-      '- DO NOT write any page numbers anywhere (no "Page 1", no "1/10", no page footers).',
+      '- DO NOT write any page numbers anywhere (no "Page 1", no "1/3", no page footers).',
       '- DO NOT write section headings (no "## ", no "### ", no "1. Introduction", no "Theory", no "Conclusion").',
-      '- Write continuous textbook paragraphs and lists so it reads like a real textbook.',
-      '- Use bold inline labels where appropriate: **Definition:**, **Theorem / Law:**, **Derivation:**, **Example 1:**, **Example 2:**, **Problem 1:**, **Problem 2:**, **Solution:**, **Graph / Diagram Note:**.',
-      '- Put every important formula on its own line starting with "> ". Write formulas in plain text with unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). Never use LaTeX or $ signs.',
-      '- Allowed Markdown: single "# " title ONLY on line 1 of Page 1, **bold** terms, - bullets, 1. numbered steps, > formula lines, ``` code fences, and | tables |.',
-      '- No emojis.',
-      visualDirective(scope)
+      '- Use short bold inline labels: **Definition:**, **Simple Explanation:**, **Key Points:**, **How It Works:**, **Example 1:**, **Example 2:**, **Important Formula:**.',
+      '- Put any key formula on its own line starting with "> ". Write formulas in plain text with unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). Never use LaTeX or $ signs.',
+      '- NEVER draw any <svg> diagrams, graphs, or charts. ' + plan.extraHint,
+      '- Allowed Markdown: single "# " title ONLY on line 1 of Page 1, **bold** terms, - bullets, 1. numbered steps, > formula lines, and (only if comparing two things) a small | table |.',
+      '- No emojis.'
     ].join('\n');
   }
 
   function finalPageInstructions() {
     return [
       'FINAL PAGE RULE (STRICT — IMPORTANT QUESTIONS & BITS ONLY):',
-      'The very last page must contain ZERO theory paragraphs, ZERO diagrams/tables, and ZERO section headings (# / ##).',
+      'The very last page must contain ZERO theory paragraphs, ZERO tables, and ZERO section headings (# / ##).',
       'Write ONLY exam revision items using bold inline labels:',
-      '1. **Important Short Answer Questions:** (list 5 exam questions numbered 1 to 5)',
+      '1. **Important Short Answer Questions:** (list 5 short exam questions numbered 1 to 5)',
       '2. **Important Long / Essay Questions:** (list 4 university exam questions numbered 1 to 4)',
-      '3. **Exam Bits (MCQs & Fill in the Blanks):** (list 8 objective bits numbered 1 to 8, mixing 4-option MCQs and fill-in-the-blank bits)',
+      '3. **Exam Bits (MCQs & Fill in the Blanks):** (list 8 simple objective bits numbered 1 to 8, mixing 4-option MCQs and fill-in-the-blank bits)',
       '4. **Bits Answer Key:** (compact one-line answers 1 to 8 at the bottom of that last page).'
     ].join('\n');
   }
 
-  function buildSingleBatchMessages(topic, subject, scope) {
-    var totalPages = scope.pages;
+  function buildSingleBatchMessages(topic, subject, plan) {
+    var totalPages = plan.pages;
     var theoryCount = totalPages - 1;
     var system = [
-      'You are a university textbook author writing continuous, exam-ready handwritten textbook pages.',
-      'Be technically accurate. Every numerical example and problem must be solved step-by-step with exact math.'
+      'You are a friendly teacher writing simple, crystal-clear, easy-to-memorize handwritten exam notes.',
+      'Keep everything straightforward, beginner-friendly, and free of unnecessary depth.'
     ].join(' ');
 
     var user = [
-      'Write exactly ' + totalPages + ' pages on the topic below.',
+      'Write exactly ' + totalPages + ' simple pages on:',
       'TOPIC: ' + topic,
-      subject ? ('SUBJECT: ' + subject) : 'SUBJECT: (infer from topic)',
+      subject ? ('SUBJECT: ' + subject) : '',
       '',
       'PAGE PLAN:',
-      '- Start Page 1 with "# ' + topic + '" on the first line, followed immediately by textbook intuition and formal **Definition:** statements.',
-      '- Pages 1 to ' + theoryCount + ' (' + theoryCount + ' pages): Continuous textbook theory, derivations, formulas (on "> " lines), adaptive visuals (only if helpful), worked examples (**Example 1:**, **Example 2:**), and solved problems (**Problem 1:**, **Problem 2:** with **Solution:**). About 370–420 words per page (or ~240 words on a page with an SVG diagram/graph).',
+      '- Start Page 1 with "# ' + topic + '" on line 1, followed immediately by a short **Definition:** (2–3 simple lines) and **Simple Explanation:**.',
+      '- Pages 1 to ' + theoryCount + ' (' + theoryCount + ' pages): Easy-to-understand explanation, bulleted **Key Points:**, key formula (if any, on a "> " line), and 1–2 short, easy **Example**s. Keep each page light and spacious (~260–310 words per page, NOT dense).',
       '- Page ' + totalPages + ' (THE LAST PAGE): ' + finalPageInstructions(),
       '',
-      commonFormatRules(scope)
-    ].join('\n');
+      simpleFormatRules(plan)
+    ].filter(Boolean).join('\n');
 
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
   }
 
-  function buildSplitBatch1Messages(topic, subject, p1Count, scope) {
+  function buildSplitBatch1Messages(topic, subject, p1Count, plan) {
     var system = [
-      'You are a university textbook author writing continuous, exam-ready handwritten textbook pages.',
-      'Be technically accurate. Write rich, complete textbook theory without skipping steps.'
+      'You are a friendly teacher writing simple, crystal-clear, easy-to-memorize handwritten exam notes.',
+      'Keep explanations light, plain, and easy to understand without heavy jargon.'
     ].join(' ');
 
     var user = [
-      'Write the first ' + p1Count + ' pages (Part 1 of a ' + scope.pages + '-page textbook chapter) on:',
+      'Write the first ' + p1Count + ' simple pages (Part 1 of ' + plan.pages + ' pages) on:',
       'TOPIC: ' + topic,
-      subject ? ('SUBJECT: ' + subject) : 'SUBJECT: (infer from topic)',
+      subject ? ('SUBJECT: ' + subject) : '',
       '',
       'PART 1 PLAN (Pages 1 to ' + p1Count + '):',
-      '- Start Page 1 with "# ' + topic + '" on line 1, then flow directly into textbook theory, intuition, formal **Definition:** entries, core laws, step-by-step derivations, formula boxes ("> "), adaptive diagrams/graphs/tables (if helpful), and initial worked **Example**s.',
-      '- Write ~370–420 words per page across all ' + p1Count + ' pages separated by ---PAGE---.',
+      '- Start Page 1 with "# ' + topic + '" on line 1, followed by a simple **Definition:**, **Simple Explanation:**, and clear bulleted **Key Points:**.',
+      '- Write ~260–310 words per page across all ' + p1Count + ' pages separated by ---PAGE---.',
       '- Do NOT write Important Questions or Bits yet (those go on the final page in Part 2).',
       '',
-      commonFormatRules(scope)
-    ].join('\n');
+      simpleFormatRules(plan)
+    ].filter(Boolean).join('\n');
 
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
   }
 
-  function buildSplitBatch2Messages(topic, subject, p1Count, scope, part1Tail) {
-    var totalPages = scope.pages;
+  function buildSplitBatch2Messages(topic, subject, p1Count, plan, part1Tail) {
+    var totalPages = plan.pages;
     var remTheory = (totalPages - 1) - p1Count;
     var system = [
-      'You are a university textbook author continuing a handwritten textbook chapter seamlessly.',
-      'Every numerical and coding problem must be worked out accurately step by step.'
+      'You are a friendly teacher continuing simple, easy-to-read exam notes.',
+      'Keep examples short, clear, and beginner-friendly.'
     ].join(' ');
 
     var user = [
-      'Continue the textbook chapter on "' + topic + '"' + (subject ? ' (' + subject + ')' : '') + '.',
+      'Continue the simple notes on "' + topic + '"' + (subject ? ' (' + subject + ')' : '') + '.',
       'The previous page ended with this text (continue smoothly without repeating it):',
       '"""',
       part1Tail,
@@ -586,11 +527,11 @@
       '',
       'WRITE EXACTLY ' + (remTheory + 1) + ' MORE PAGES separated by ---PAGE---:',
       remTheory > 0
-        ? ('- First ' + remTheory + ' page(s): Continue continuous textbook theory, any remaining comparison table/graph/diagram (only if needed), and detailed solved **Problem**s with step-by-step **Solution:** (~370–420 words per page). Do NOT start with a "# " title.')
+        ? ('- First ' + remTheory + ' page(s): Continue with simple **Key Points:**, real-life uses, and 1–2 short, easy **Example**s (~260–310 words per page). Do NOT start with a "# " title.')
         : '',
       '- Final 1 page (Page ' + totalPages + '): ' + finalPageInstructions(),
       '',
-      commonFormatRules(scope)
+      simpleFormatRules(plan)
     ].filter(Boolean).join('\n');
 
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
@@ -598,6 +539,9 @@
 
   function splitPages(text, maxCount) {
     var clean = String(text || '').replace(/\r/g, '').trim();
+    // Strip any accidental SVG blocks if a model ever outputs one
+    clean = clean.replace(/```[a-z]*\s*<svg[\s\S]*?<\/svg>\s*```/gi, '')
+                 .replace(/<svg[\s\S]*?<\/svg>/gi, '');
     var parts = clean.split(/^[ \t]*-{2,}[ \t]*PAGE(?:[ \t]*\d+)?[ \t]*-{2,}[ \t]*$/im);
     var pages = [];
     for (var i = 0; i < parts.length; i++) {
@@ -628,6 +572,8 @@
 
     var subject = el.subject.value.trim();
     var chosenVal = el.lengthSelect.value;
+    var plan = decideSimplePlan(topic, chosenVal);
+    var targetPages = plan.pages;
     var pages = [];
     var modeUsed = '';
     var scopeNote = '';
@@ -637,16 +583,13 @@
     savePrefs();
 
     try {
-      setStatus('Analyzing topic depth & choosing best formats (diagrams/graphs/tables/text)...', 'busy');
-      var scope = await analyzeTopicPlan(keys, topic, subject, chosenVal);
-      var targetPages = scope.pages;
       var brainTag = (keys.groq && keys.gemini) ? 'Groq + Gemini' : (keys.groq ? 'Groq' : 'Gemini');
 
       if (targetPages <= 5) {
-        setStatus('Asking ' + brainTag + ' in parallel for ' + targetPages + ' textbook pages...', 'busy');
+        setStatus('Asking ' + brainTag + ' for ' + targetPages + ' simple, easy-to-read pages...', 'busy');
         var res = await generateDualBrainBatch(
           keys, topic, subject, targetPages,
-          buildSingleBatchMessages(topic, subject, scope), 6500
+          buildSingleBatchMessages(topic, subject, plan), 4500
         );
         modeUsed = res.modeLabel;
         pages = splitPages(res.text, targetPages);
@@ -654,27 +597,26 @@
         var p1Count = Math.ceil((targetPages - 1) / 2);
         var remCount = targetPages - p1Count;
 
-        setStatus('Part 1 (Pages 1–' + p1Count + ' of ' + targetPages + '): Asking ' + brainTag + ' in parallel...', 'busy');
+        setStatus('Part 1 (Pages 1–' + p1Count + ' of ' + targetPages + '): Asking ' + brainTag + ' for simple notes...', 'busy');
         var r1 = await generateDualBrainBatch(
           keys, topic, subject, p1Count,
-          buildSplitBatch1Messages(topic, subject, p1Count, scope), 6000
+          buildSplitBatch1Messages(topic, subject, p1Count, plan), 4500
         );
         modeUsed = r1.modeLabel;
         var pages1 = splitPages(r1.text, p1Count);
-        var tail = (pages1[pages1.length - 1] || r1.text).slice(-450);
+        var tail = (pages1[pages1.length - 1] || r1.text).slice(-400);
 
-        setStatus('Part 2 (Pages ' + (p1Count + 1) + '–' + targetPages + '): Asking ' + brainTag + ' for problems & final Questions/Bits...', 'busy');
+        setStatus('Part 2 (Pages ' + (p1Count + 1) + '–' + targetPages + '): Asking ' + brainTag + ' for examples & Questions/Bits...', 'busy');
         var r2 = await generateDualBrainBatch(
           keys, topic, subject, remCount,
-          buildSplitBatch2Messages(topic, subject, p1Count, scope, tail), 6500
+          buildSplitBatch2Messages(topic, subject, p1Count, plan, tail), 4500
         );
         var pages2 = splitPages(r2.text, remCount);
 
         pages = pages1.concat(pages2).slice(0, targetPages);
       }
 
-      scopeNote = modeUsed + ' \u00B7 ' + scope.level + ' (' + pages.length + ' Pages) \u00B7 ' +
-        scope.fmtTag + ': ' + scope.reason + ' (Page ' + pages.length + ' reserved for Important Questions & Bits only.)';
+      scopeNote = modeUsed + ' \u00B7 ' + plan.summary;
       showScope(scopeNote);
     } catch (err) {
       el.generateBtn.disabled = false;
@@ -704,12 +646,12 @@
     saveToHistory(note);
     renderHistory();
 
-    setStatus('Done: ' + pages.length + ' unified textbook pages ready (Page ' + pages.length + ' has Important Questions & Bits). Tap Save as A4 PDF.', 'ok');
+    setStatus('Done: ' + pages.length + ' simple pages ready (Page ' + pages.length + ' has Important Questions & Bits). Tap Save as A4 PDF.', 'ok');
     el.notebook.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /* =====================================================
-     6. SAFE MARKDOWN + SVG SANITIZER
+     6. SAFE MARKDOWN RENDERER
      ===================================================== */
   function esc(s) {
     return String(s)
@@ -733,7 +675,6 @@
   var RE_QUOTE = /^\s*>/;
   var RE_UL = /^\s*([-*\u2022])\s+/;
   var RE_OL = /^\s*\d+[.)]\s+/;
-  var RE_SVGSLOT = /^\s*@@SVG(\d+)@@\s*$/;
 
   function isTableSep(l) {
     return l.indexOf('|') > -1 && l.indexOf('-') > -1 &&
@@ -750,7 +691,7 @@
   function isBlockStart(lines, i) {
     var l = lines[i];
     if (RE_FENCE.test(l) || RE_HEAD.test(l) || RE_HR.test(l) || RE_QUOTE.test(l) ||
-        RE_UL.test(l) || RE_OL.test(l) || RE_SVGSLOT.test(l)) return true;
+        RE_UL.test(l) || RE_OL.test(l)) return true;
     if (l.indexOf('|') > -1 && i + 1 < lines.length && isTableSep(lines[i + 1])) return true;
     return false;
   }
@@ -772,13 +713,6 @@
         while (i < lines.length && !RE_FENCE.test(lines[i])) { code.push(lines[i]); i++; }
         i++;
         out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
-        continue;
-      }
-
-      m = line.match(RE_SVGSLOT);
-      if (m) {
-        out.push('<div data-svg-slot="' + m[1] + '"></div>');
-        i++;
         continue;
       }
 
@@ -856,76 +790,6 @@
     return out.join('');
   }
 
-  /* --- SVG sanitizing --- */
-  var ALLOWED_TAGS = {
-    svg: 1, g: 1, line: 1, path: 1, rect: 1, circle: 1, ellipse: 1,
-    polygon: 1, polyline: 1, text: 1, tspan: 1
-  };
-  var ALLOWED_ATTRS = {};
-  ('viewbox width height x y x1 y1 x2 y2 cx cy r rx ry d points fill stroke stroke-width ' +
-   'stroke-linecap stroke-linejoin stroke-dasharray transform text-anchor font-size ' +
-   'font-weight font-style opacity fill-opacity stroke-opacity dominant-baseline dx dy xmlns')
-    .split(' ').forEach(function (a) { ALLOWED_ATTRS[a] = 1; });
-
-  function cleanAttrs(node) {
-    var attrs = Array.prototype.slice.call(node.attributes);
-    attrs.forEach(function (a) {
-      var name = a.name.toLowerCase();
-      var bad = !ALLOWED_ATTRS[name] || /javascript:|data:|<|url\(|expression\(/i.test(a.value);
-      if (bad) node.removeAttribute(a.name);
-    });
-  }
-
-  function cleanNode(node) {
-    var kids = Array.prototype.slice.call(node.childNodes);
-    kids.forEach(function (ch) {
-      if (ch.nodeType === 1) {
-        if (!ALLOWED_TAGS[ch.localName.toLowerCase()]) {
-          node.removeChild(ch);
-          return;
-        }
-        cleanAttrs(ch);
-        cleanNode(ch);
-      } else if (ch.nodeType !== 3 && ch.nodeType !== 4) {
-        node.removeChild(ch);
-      }
-    });
-  }
-
-  function sanitizeSvg(src) {
-    try {
-      var s = String(src || '');
-      s = s.replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/gi, '&amp;');
-      if (!/<svg[^>]*\sxmlns=/i.test(s)) {
-        s = s.replace(/<svg/i, '<svg xmlns="' + SVG_NS + '"');
-      }
-      var doc = new DOMParser().parseFromString(s, 'image/svg+xml');
-      if (doc.getElementsByTagName('parsererror').length) return null;
-      var root = doc.documentElement;
-      if (!root || root.localName.toLowerCase() !== 'svg') return null;
-      cleanAttrs(root);
-      cleanNode(root);
-      root.removeAttribute('width');
-      root.removeAttribute('height');
-      if (!root.getAttribute('viewBox')) root.setAttribute('viewBox', '0 0 640 320');
-      root.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-      return document.importNode(root, true);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function extractSvgs(md) {
-    var svgs = [];
-    var t = md.replace(/```[a-z]*\s*(<svg[\s\S]*?<\/svg>)\s*```/gi, '$1');
-    t = t.replace(/<svg[\s\S]*?<\/svg>/gi, function (m) {
-      svgs.push(m);
-      return '\n@@SVG' + (svgs.length - 1) + '@@\n';
-    });
-    if (/<svg/i.test(t)) t = t.replace(/<svg[\s\S]*$/i, '(diagram was cut off)');
-    return { md: t, svgs: svgs };
-  }
-
   /* =====================================================
      7. NOTEBOOK RENDERING
      ===================================================== */
@@ -933,26 +797,12 @@
     el.pages.textContent = '';
 
     note.pages.forEach(function (md, idx) {
-      var ex = extractSvgs(md);
-
       var section = document.createElement('section');
       section.className = 'notebook-page';
 
       var content = document.createElement('div');
       content.className = 'page-content';
-      content.innerHTML = renderMarkdown(ex.md, idx === 0);
-
-      var slots = content.querySelectorAll('[data-svg-slot]');
-      for (var s = 0; s < slots.length; s++) {
-        var slot = slots[s];
-        var n = parseInt(slot.getAttribute('data-svg-slot'), 10);
-        var svg = sanitizeSvg(ex.svgs[n]);
-        if (svg) {
-          slot.parentNode.replaceChild(svg, slot);
-        } else {
-          slot.textContent = '(diagram could not be drawn)';
-        }
-      }
+      content.innerHTML = renderMarkdown(md, idx === 0);
 
       section.appendChild(content);
       el.pages.appendChild(section);
@@ -970,11 +820,7 @@
      8. COPY + PRINT
      ===================================================== */
   function plainText(note) {
-    var parts = note.pages.map(function (p) {
-      return p.replace(/```[a-z]*\s*<svg[\s\S]*?<\/svg>\s*```/gi, '')
-              .replace(/<svg[\s\S]*?<\/svg>/gi, '[diagram/graph]');
-    });
-    return note.topic + (note.subject ? ' (' + note.subject + ')' : '') + '\n\n' + parts.join('\n\n----------\n\n');
+    return note.topic + (note.subject ? ' (' + note.subject + ')' : '') + '\n\n' + note.pages.join('\n\n----------\n\n');
   }
 
   async function copyText() {
