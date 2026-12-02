@@ -4,18 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PulseNotes AI - Handwritten Textbook Notes Generator</title>
-<meta name="description" content="Generate up to 10 pages of textbook-style handwritten notes with definitions, examples, problems, and exam bits.">
+<meta name="description" content="Generate up to 10 pages of textbook-style handwritten notes with adaptive diagrams, graphs, tables, examples, problems, and exam bits.">
 <meta name="theme-color" content="#1e3a8a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Caveat:wght@400;600;700&family=Kalam:wght@300;400;700&family=Patrick+Hand&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
 <header class="app-header no-print">
   <h1 class="brand">PulseNotes <span class="brand-ai">AI</span></h1>
-  <p class="tagline">Textbook theory, definitions, examples &amp; problems (up to 10 A4 pages) + final page of Important Questions &amp; Bits.</p>
+  <p class="tagline">Textbook theory, definitions, examples, problems &amp; smart diagrams/graphs/tables (up to 10 A4 pages) + final page of Important Questions &amp; Bits.</p>
   <p class="credit">Developed by Viswesh &amp; Team, Dept of CSE</p>
 </header>
 
@@ -25,34 +25,15 @@
     <div class="card no-print">JavaScript is required to use PulseNotes AI.</div>
   </noscript>
 
-  <!-- 1. Groq API key -->
-  <section class="card no-print" id="keyCard" aria-labelledby="keyTitle">
-    <div class="card-head">
-      <h2 class="card-title" id="keyTitle">Groq API Key</h2>
-      <span class="badge badge-off" id="keyStatus">Not saved</span>
-    </div>
-    <label class="label" for="apiKey">Key (starts with gsk_)</label>
-    <div class="row">
-      <input type="password" id="apiKey" class="input" placeholder="gsk_..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <button type="button" class="btn btn-ghost" id="toggleKeyBtn">Show</button>
-    </div>
-    <div class="row btn-row">
-      <button type="button" class="btn btn-primary" id="saveKeyBtn">Save</button>
-      <button type="button" class="btn btn-ghost" id="testKeyBtn">Test</button>
-      <button type="button" class="btn btn-ghost" id="clearKeyBtn">Remove</button>
-    </div>
-    <p class="hint" id="keyMsg" role="status" aria-live="polite">Stored only in this browser (localStorage). Never sent anywhere except Groq.</p>
-  </section>
-
-  <!-- 2. Topic + customizer -->
+  <!-- 1. Topic + Customizer -->
   <section class="card no-print" id="formCard" aria-labelledby="formTitle">
     <h2 class="card-title" id="formTitle">Your Textbook Notes</h2>
     <form id="noteForm" autocomplete="off">
       <label class="label" for="topic">Topic / Chapter *</label>
-      <input type="text" id="topic" class="input" placeholder="e.g. Fourier Transform, Deadlock in OS, Schrodinger Wave Equation" required maxlength="200">
+      <input type="text" id="topic" class="input" placeholder="e.g. Fourier Transform, Deadlock in OS, Diode V-I Characteristics" required maxlength="200">
 
       <label class="label" for="subject">Subject (optional)</label>
-      <input type="text" id="subject" class="input" placeholder="e.g. Signals &amp; Systems, Operating Systems" maxlength="120">
+      <input type="text" id="subject" class="input" placeholder="e.g. Signals &amp; Systems, Electronic Devices, Operating Systems" maxlength="120">
 
       <div class="grid-2">
         <div>
@@ -93,7 +74,7 @@
         </div>
       </div>
 
-      <p class="hint"><strong>Page Guide:</strong> Narrow topics take <strong>2–3 pages</strong>; standard concepts take <strong>4–6 pages</strong>; heavy units with derivations &amp; problems take <strong>7–10 pages</strong>. The final page always contains <strong>Important Questions &amp; Bits only</strong>.</p>
+      <p class="hint"><strong>Smart Format &amp; Page Guide:</strong> Narrow topics take <strong>2–3 pages</strong>; standard concepts take <strong>4–6 pages</strong>; heavy units take <strong>7–10 pages</strong>. The AI automatically adds <strong>diagrams, graphs, tables, or code</strong> only when the topic needs them, and reserves the <strong>final page</strong> strictly for <strong>Important Questions &amp; Bits</strong>.</p>
 
       <button type="submit" class="btn btn-primary btn-block" id="generateBtn">Generate Textbook Notes</button>
     </form>
@@ -101,7 +82,7 @@
     <div class="scope-box" id="scopeBox" hidden></div>
   </section>
 
-  <!-- 3. Recent history -->
+  <!-- 2. Recent history -->
   <section class="card no-print" id="historyCard" aria-labelledby="historyTitle">
     <div class="card-head">
       <h2 class="card-title" id="historyTitle">Recent Notes</h2>
@@ -111,14 +92,14 @@
     <ul class="history-list" id="historyList"></ul>
   </section>
 
-  <!-- 4. Sticky action bar -->
+  <!-- 3. Sticky action bar -->
   <div class="action-bar no-print" id="actionBar" hidden>
     <button type="button" class="btn btn-ghost" id="copyBtn">Copy Text</button>
     <button type="button" class="btn btn-primary" id="printBtn">Save as A4 PDF</button>
     <span class="action-msg" id="actionMsg" role="status" aria-live="polite"></span>
   </div>
 
-  <!-- 5. Notebook preview (no page numbers, no artificial headings) -->
+  <!-- 4. Notebook preview (pure textbook flow, no page numbers) -->
   <div class="notebook-wrap">
     <div class="notebook" id="notebook" data-font="kalam" data-ink="bluered" data-paper="cream">
       <div id="pages">
@@ -126,9 +107,9 @@
           <div class="page-content">
             <h1>Sample Topic Preview</h1>
             <p>Your generated notes flow continuously like a handwritten textbook without page numbers or section headings interrupting the theory.</p>
-            <p><strong>Definition:</strong> A clear, formal textbook definition appears inline with bold key terms so you can revise quickly before exams.</p>
+            <p><strong>Definition:</strong> Formal textbook definitions appear inline with bold key terms for fast exam revision.</p>
             <blockquote>E = mc² (important formulas appear inside red boxes)</blockquote>
-            <p><strong>Example 1:</strong> Step-by-step worked examples and solved numerical/coding problems follow naturally across the pages, and the <strong>final page</strong> is dedicated strictly to <strong>Important Questions &amp; Exam Bits</strong>.</p>
+            <p><strong>Adaptive Visuals:</strong> When a topic calls for a circuit/block diagram, an X–Y characteristic graph, a comparison table, or program code, the AI draws it inline; when a topic is purely descriptive, it continues seamlessly with worked examples and solved problems. The <strong>final page</strong> is always dedicated strictly to <strong>Important Questions &amp; Exam Bits</strong>.</p>
           </div>
         </section>
       </div>
@@ -141,6 +122,6 @@
   <p>PulseNotes AI &middot; Viswesh &amp; Team, Dept of CSE</p>
 </footer>
 
-<script src="app.js?v=2" defer></script>
+<script src="app.js?v=3" defer></script>
 </body>
 </html>
