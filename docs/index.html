@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PulseNotes AI - Handwritten Notes Generator</title>
+<meta name="description" content="Generate 5-page handwritten-style notes on any topic and export as A4 PDF.">
+<meta name="theme-color" content="#1e3a8a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Caveat:wght@400;600;700&family=Kalam:wght@300;400;700&family=Patrick+Hand&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="app-header no-print">
+  <h1 class="brand">PulseNotes <span class="brand-ai">AI</span></h1>
+  <p class="tagline">Heavy topic in. 5 handwritten A4 pages out.</p>
+  <p class="credit">Developed by Viswesh &amp; Team, Dept of CSE</p>
+</header>
+
+<main class="container">
+
+  <noscript>
+    <div class="card no-print">JavaScript is required to use PulseNotes AI.</div>
+  </noscript>
+
+  <!-- 1. Groq API key -->
+  <section class="card no-print" id="keyCard" aria-labelledby="keyTitle">
+    <div class="card-head">
+      <h2 class="card-title" id="keyTitle">Groq API Key</h2>
+      <span class="badge badge-off" id="keyStatus">Not saved</span>
+    </div>
+    <label class="label" for="apiKey">Key (starts with gsk_)</label>
+    <div class="row">
+      <input type="password" id="apiKey" class="input" placeholder="gsk_..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button type="button" class="btn btn-ghost" id="toggleKeyBtn">Show</button>
+    </div>
+    <div class="row btn-row">
+      <button type="button" class="btn btn-primary" id="saveKeyBtn">Save</button>
+      <button type="button" class="btn btn-ghost" id="testKeyBtn">Test</button>
+      <button type="button" class="btn btn-ghost" id="clearKeyBtn">Remove</button>
+    </div>
+    <p class="hint" id="keyMsg" role="status" aria-live="polite">Stored only in this browser (localStorage). Never sent anywhere except Groq.</p>
+  </section>
+
+  <!-- 2. Topic + customizer -->
+  <section class="card no-print" id="formCard" aria-labelledby="formTitle">
+    <h2 class="card-title" id="formTitle">Your Notes</h2>
+    <form id="noteForm" autocomplete="off">
+      <label class="label" for="topic">Heavy Topic / Chapter *</label>
+      <input type="text" id="topic" class="input" placeholder="e.g. Fourier Transform, Deadlock in OS" required maxlength="200">
+
+      <label class="label" for="subject">Subject (optional)</label>
+      <input type="text" id="subject" class="input" placeholder="e.g. Signals &amp; Systems" maxlength="120">
+
+      <label class="label" for="studentName">Student Name / Roll No (optional)</label>
+      <input type="text" id="studentName" class="input" placeholder="e.g. Viswesh - 21CS042" maxlength="80">
+
+      <div class="grid-2">
+        <div>
+          <label class="label" for="lengthSelect">Length</label>
+          <select id="lengthSelect" class="input">
+            <option value="5" selected>5 Pages (Full Exam)</option>
+            <option value="3">3 Pages (Quick Revision)</option>
+          </select>
+        </div>
+        <div>
+          <label class="label" for="fontSelect">Handwriting Font</label>
+          <select id="fontSelect" class="input">
+            <option value="kalam" selected>Kalam (Ballpoint)</option>
+            <option value="caveat">Caveat (Fast Cursive)</option>
+            <option value="patrick">Patrick Hand (Neat Print)</option>
+            <option value="architects">Architects Daughter (Sketch)</option>
+          </select>
+        </div>
+        <div>
+          <label class="label" for="inkSelect">Pen Ink Color</label>
+          <select id="inkSelect" class="input">
+            <option value="bluered" selected>Blue + Red Pen</option>
+            <option value="blackred">Black + Red Pen</option>
+            <option value="blue">All Blue Pen</option>
+            <option value="black">All Black Ink (B&amp;W)</option>
+          </select>
+        </div>
+        <div>
+          <label class="label" for="paperSelect">Paper Style</label>
+          <select id="paperSelect" class="input">
+            <option value="cream" selected>Cream Ruled</option>
+            <option value="white">White Ruled</option>
+            <option value="plain">Plain White</option>
+          </select>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-block" id="generateBtn">Generate Notes</button>
+    </form>
+    <div class="status" id="statusMsg" role="status" aria-live="polite"></div>
+  </section>
+
+  <!-- 5. Recent history -->
+  <section class="card no-print" id="historyCard" aria-labelledby="historyTitle">
+    <div class="card-head">
+      <h2 class="card-title" id="historyTitle">Recent Notes</h2>
+      <button type="button" class="btn btn-ghost btn-small" id="clearHistoryBtn">Clear</button>
+    </div>
+    <p class="hint" id="historyEmpty">No saved notes yet. Your last 8 will appear here for offline reopening.</p>
+    <ul class="history-list" id="historyList"></ul>
+  </section>
+
+  <!-- 4. Sticky action bar -->
+  <div class="action-bar no-print" id="actionBar" hidden>
+    <button type="button" class="btn btn-ghost" id="copyBtn">Copy Text</button>
+    <button type="button" class="btn btn-primary" id="printBtn">Save as A4 PDF</button>
+    <span class="action-msg" id="actionMsg" role="status" aria-live="polite"></span>
+  </div>
+
+  <!-- Notebook preview (live) -->
+  <div class="notebook-wrap">
+    <div class="notebook" id="notebook" data-font="kalam" data-ink="bluered" data-paper="cream">
+      <div id="pages">
+        <section class="notebook-page sample-page">
+          <div class="page-head">
+            <span class="ph-name">Your Name / Roll No</span>
+            <span class="ph-subject">Subject</span>
+          </div>
+          <div class="page-content">
+            <h2>Sample Preview</h2>
+            <p>This is how your handwritten notes will look. Change the <strong>font</strong>, <strong>ink</strong> or <strong>paper</strong> above and watch this page update instantly.</p>
+            <blockquote>E = mc^2 (formulas appear in red boxes)</blockquote>
+            <p>Enter a topic and tap Generate Notes to fill every page.</p>
+          </div>
+          <div class="page-num">Preview</div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer class="app-footer no-print">
+  <p>PulseNotes AI &middot; Viswesh &amp; Team, Dept of CSE</p>
+</footer>
+
+<script src="app.js" defer></script>
+</body>
+</html>
