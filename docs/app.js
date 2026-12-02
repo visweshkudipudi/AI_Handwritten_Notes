@@ -1,4 +1,4 @@
-/* PulseNotes AI - docs/app.js (v2: Auto 2-10 Pages, Pure Textbook Flow, Final Page Questions & Bits) */
+/* PulseNotes AI - docs/app.js (v3.2: One-Time Pop-Up Key Setup + Adaptive Diagrams/Graphs/Tables) */
 /* Viswesh & Team, Dept of CSE */
 (function () {
   'use strict';
@@ -15,13 +15,6 @@
   /* ---------- Element map ---------- */
   function $(id) { return document.getElementById(id); }
   var el = {
-    apiKey: $('apiKey'),
-    toggleKeyBtn: $('toggleKeyBtn'),
-    saveKeyBtn: $('saveKeyBtn'),
-    testKeyBtn: $('testKeyBtn'),
-    clearKeyBtn: $('clearKeyBtn'),
-    keyStatus: $('keyStatus'),
-    keyMsg: $('keyMsg'),
     noteForm: $('noteForm'),
     topic: $('topic'),
     subject: $('subject'),
@@ -68,7 +61,6 @@
     node.textContent = text;
   }
   function setStatus(text, type) { setMsg(el.statusMsg, 'status', text, type); }
-  function setKeyMsg(text, type) { setMsg(el.keyMsg, 'hint', text, type); }
   function showScope(text) {
     if (!text) { el.scopeBox.hidden = true; el.scopeBox.textContent = ''; return; }
     el.scopeBox.textContent = text;
@@ -86,56 +78,25 @@
   }
 
   /* =====================================================
-     1. API KEY
+     1. GROQ API CLIENT (ONE-TIME POP-UP SETUP)
      ===================================================== */
-  function refreshKeyBadge() {
-    var has = !!lsGet(KEY_STORE);
-    el.keyStatus.textContent = has ? 'Key saved \u2713' : 'Not saved';
-    el.keyStatus.className = 'badge ' + (has ? 'badge-on' : 'badge-off');
-  }
-
-  function looksLikeKey(v) { return /^gsk_[A-Za-z0-9_\-]{10,}$/.test(v); }
-
-  function saveKey() {
-    var v = el.apiKey.value.trim();
-    if (!looksLikeKey(v)) {
-      setKeyMsg('That does not look like a Groq key. It should start with gsk_', 'error');
-      return false;
+  function getOrAskKey() {
+    var saved = String(lsGet(KEY_STORE) || '').trim();
+    if (saved) return saved;
+    var entered = window.prompt('One-time setup: Paste your Groq API key (starts with gsk_). It will stay saved on your phone:');
+    entered = String(entered || '').trim();
+    if (entered) {
+      lsSet(KEY_STORE, entered);
+      return entered;
     }
-    if (!lsSet(KEY_STORE, v)) {
-      setKeyMsg('Could not save. Browser storage may be blocked.', 'error');
-      return false;
-    }
-    refreshKeyBadge();
-    setKeyMsg('Key saved in this browser only.', 'ok');
-    return true;
-  }
-
-  function getKey() {
-    var typed = el.apiKey.value.trim();
-    if (typed && looksLikeKey(typed)) {
-      if (typed !== lsGet(KEY_STORE)) { lsSet(KEY_STORE, typed); refreshKeyBadge(); }
-      return typed;
-    }
-    return lsGet(KEY_STORE) || '';
-  }
-
-  function toggleKey() {
-    var hidden = el.apiKey.type === 'password';
-    el.apiKey.type = hidden ? 'text' : 'password';
-    el.toggleKeyBtn.textContent = hidden ? 'Hide' : 'Show';
-  }
-
-  function removeKey() {
-    lsRemove(KEY_STORE);
-    el.apiKey.value = '';
-    refreshKeyBadge();
-    setKeyMsg('Key removed from this browser.', '');
+    return '';
   }
 
   function friendlyError(err) {
-    if (err && err.status === 401) return 'Invalid API key. Check it at console.groq.com/keys';
-    if (err && err.status === 403) return 'Access denied for this key.';
+    if (err && (err.status === 401 || err.status === 403)) {
+      lsRemove(KEY_STORE);
+      return 'Invalid or expired Groq API key. Tap Generate Textbook Notes again to paste a new gsk_ key.';
+    }
     if (err && err.status === 429) return 'Groq rate limit reached. Wait a minute and try again.';
     return (err && err.message) ? err.message : 'Something went wrong.';
   }
@@ -198,32 +159,6 @@
     throw lastErr || new Error('AI unavailable.');
   }
 
-  async function testKey() {
-    var key = getKey();
-    if (!key) {
-      setKeyMsg('Paste your gsk_ key first, then tap Test.', 'error');
-      return;
-    }
-    el.testKeyBtn.disabled = true;
-    setKeyMsg('Testing key...', 'busy');
-    try {
-      await callGroq(key, {
-        model: MODELS[1],
-        messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
-        temperature: 0,
-        max_tokens: 64,
-        reasoning_effort: 'low'
-      });
-      lsSet(KEY_STORE, key);
-      refreshKeyBadge();
-      setKeyMsg('Key works \u2713 and is saved in this browser.', 'ok');
-    } catch (err) {
-      setKeyMsg('Test failed: ' + friendlyError(err), 'error');
-    } finally {
-      el.testKeyBtn.disabled = false;
-    }
-  }
-
   /* =====================================================
      2. PREFERENCES (font, ink, paper, length)
      ===================================================== */
@@ -252,31 +187,25 @@
   }
 
   /* =====================================================
-     3. TOPIC SCOPE CLASSIFIER (MIN vs MAX PAGES) + PROMPTS
+     3. SMART TOPIC ANALYZER (PAGES + DIAGRAMS/GRAPHS/TABLES)
      ===================================================== */
-  async function classifyTopicScope(key, topic, subject, chosenVal) {
-    if (chosenVal !== 'auto') {
-      var fixed = Math.max(2, Math.min(10, parseInt(chosenVal, 10) || 5));
-      var tier = fixed <= 3 ? 'Compact (Minimum length)' : fixed >= 7 ? 'Heavy Chapter (Maximum length)' : 'Standard Topic';
-      return {
-        pages: fixed,
-        scopeNote: 'Selected ' + fixed + ' Pages (' + tier + '): Pages 1–' + (fixed - 1) +
-          ' cover continuous textbook theory, definitions, worked examples & problems; Page ' +
-          fixed + ' contains Important Questions & Exam Bits only.'
-      };
-    }
-
-    var sys = 'You are an engineering syllabus analyzer. Reply with ONE valid JSON object only, no markdown fences.';
+  async function analyzeTopicPlan(key, topic, subject, chosenVal) {
+    var sys = 'You are an engineering textbook planner. Reply with ONE valid JSON object only, no markdown fences.';
     var usr = [
-      'Analyze the syllabus depth of this topic for university exam notes (minimum 2 pages, maximum 10 pages):',
+      'Analyze this topic for university handwritten textbook notes (minimum 2 pages, maximum 10 pages):',
       'Topic: ' + topic,
       subject ? ('Subject: ' + subject) : '',
+      chosenVal !== 'auto' ? ('User fixed total pages to: ' + chosenVal) : 'Decide ideal page count between 2 and 10.',
+      '',
       'Rules:',
-      '- Narrow definition, single formula, or small concept -> 2 to 3 pages (minimum).',
-      '- Standard single concept with 1 derivation and examples -> 4 to 6 pages.',
-      '- Broad/heavy chapter with multiple subtopics, derivations, numericals, or algorithms -> 7 to 10 pages (maximum).',
-      '- Note: The last page is always reserved for Important Questions & Exam Bits.',
-      'Return JSON: {"pages": 2..10, "level": "Compact|Standard|Heavy Chapter", "reason": "one crisp sentence explaining why this topic needs this page count"}'
+      '1. Page count (if auto): Narrow definition/single law -> 2-3 pages; standard concept with derivation & examples -> 4-6 pages; heavy chapter with multiple subtopics, derivations & numericals -> 7-10 pages.',
+      '2. Adaptive visuals: Decide ONLY what genuinely helps understand THIS topic:',
+      '   - Use "diagram" if it involves architecture, circuits, block flows, cycles, memory/data structures, or physical setups.',
+      '   - Use "graph" if it involves V-I curves, waveforms, time/frequency response, complexity curves, or plotted relationships.',
+      '   - Use "table" if it compares types, modes, protocols, properties, or cases.',
+      '   - Use "code" if it is a programming/algorithmic topic.',
+      '   - If none of diagram/graph/table/code is needed (purely descriptive/theoretical), return ["prose_only"] and do NOT force any diagram, graph, or table.',
+      'Return JSON: {"pages": 2..10, "level": "Compact|Standard|Heavy Chapter", "visuals": ["diagram","graph","table","code","prose_only"], "visual_plan": "short instruction on exact diagram/graph/table to draw, or none", "reason": "one crisp sentence explaining page count and chosen formats"}'
     ].join('\n');
 
     try {
@@ -284,52 +213,86 @@
         model: MODELS[1],
         messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
         temperature: 0.1,
-        max_tokens: 220,
+        max_tokens: 280,
         reasoning_effort: 'low'
       });
       var m = raw.match(/\{[\s\S]*\}/);
       var obj = JSON.parse(m ? m[0] : raw);
-      var p = Math.max(2, Math.min(10, parseInt(obj.pages, 10) || 5));
+      var p = chosenVal !== 'auto'
+        ? Math.max(2, Math.min(10, parseInt(chosenVal, 10) || 5))
+        : Math.max(2, Math.min(10, parseInt(obj.pages, 10) || 5));
       var lvl = String(obj.level || (p <= 3 ? 'Compact' : p >= 7 ? 'Heavy Chapter' : 'Standard'));
+      var visuals = Array.isArray(obj.visuals) && obj.visuals.length ? obj.visuals.map(String) : ['prose_only'];
+      var visualPlan = String(obj.visual_plan || '').trim();
       var rsn = String(obj.reason || '').trim();
+      var fmtTag = visuals.indexOf('prose_only') >= 0
+        ? 'Continuous textbook prose, formulas & worked problems'
+        : ('Includes ' + visuals.join(' + '));
+
       return {
         pages: p,
-        scopeNote: 'AI Topic Analysis — ' + lvl + ' (' + p + ' Pages): ' + rsn +
-          ' (Pages 1–' + (p - 1) + ': continuous textbook theory, definitions, examples & problems; Page ' +
-          p + ': Important Questions & Bits only.)'
+        visuals: visuals,
+        visualPlan: visualPlan,
+        scopeNote: 'AI Plan — ' + lvl + ' (' + p + ' Pages) · ' + fmtTag + ': ' + rsn +
+          ' (Page ' + p + ' reserved for Important Questions & Bits only.)'
       };
     } catch (e) {
+      if (e && (e.status === 401 || e.status === 403)) throw e;
+      var fallbackP = chosenVal !== 'auto' ? (parseInt(chosenVal, 10) || 5) : 5;
       return {
-        pages: 5,
-        scopeNote: 'Standard 5-Page Layout: Pages 1–4 cover continuous textbook theory, definitions, examples & problems; Page 5 contains Important Questions & Exam Bits only.'
+        pages: fallbackP,
+        visuals: ['auto'],
+        visualPlan: 'Include a clean diagram, graph, or comparison table ONLY if helpful for this topic; otherwise use pure textbook theory, examples, and problems.',
+        scopeNote: fallbackP + '-Page Textbook Plan: Pages 1–' + (fallbackP - 1) +
+          ' cover textbook theory, definitions, adaptive visuals, examples & problems; Page ' + fallbackP + ' contains Important Questions & Bits only.'
       };
     }
   }
 
-  function commonFormatRules() {
+  function visualDirective(scope) {
+    if (scope.visuals.indexOf('prose_only') >= 0) {
+      return [
+        'VISUAL FORMAT RULE:',
+        '- This topic does NOT need a diagram, graph, or table. Do NOT draw any <svg> and do NOT force any table.',
+        '- Continue naturally with rich textbook paragraphs, definitions, formulas, worked examples, and solved problems.'
+      ].join('\n');
+    }
+    return [
+      'ADAPTIVE VISUAL FORMAT RULE (USE ONLY WHERE HELPFUL):',
+      '- Recommended formats for this topic: ' + scope.visuals.join(', ') + (scope.visualPlan ? (' (' + scope.visualPlan + ')') : '') + '.',
+      '- Include these formats naturally inside the theory pages ONLY where they clarify the concept; continue smoothly with textbook prose, examples, and problems.',
+      '- For Comparison Tables: use standard Markdown | col1 | col2 | tables.',
+      '- For Code Examples: use fenced ``` code blocks.',
+      '- For Diagrams OR Graphs (max 1 <svg> per page, only if needed):',
+      '  * Output raw <svg viewBox="0 0 640 320"> (do NOT wrap in code fences).',
+      '  * Allowed elements ONLY: svg, g, line, path, rect, circle, ellipse, polygon, polyline, text, tspan.',
+      '  * Every line/curve/box uses stroke="#1e3a8a" stroke-width="2" fill="none" (use stroke-dasharray="5,5" for gridlines/asymptotes, and small <circle r="4" fill="#c4161c"> for key plotted points).',
+      '  * If drawing a Graph: draw clear X and Y axes with arrowheads, axis titles, tick marks/values, and a smooth curve (<path> or <polyline>).',
+      '  * If drawing a Diagram: use <rect rx="6"> boxes connected by lines with two-line arrowheads.',
+      '  * All <text> elements must use font-size="14" text-anchor="middle" (no fill attribute) and stay well inside 0..640 x 0..320.'
+    ].join('\n');
+  }
+
+  function commonFormatRules(scope) {
     return [
       'STRICT TEXTBOOK FORMAT RULES:',
       '- Output ONLY the handwritten textbook content. No intro chatter, no closing remarks.',
       '- Separate pages with a line containing exactly ---PAGE--- (and nothing else on that line).',
       '- DO NOT write any page numbers anywhere (no "Page 1", no "1/10", no page footers).',
       '- DO NOT write section headings (no "## ", no "### ", no "1. Introduction", no "Theory", no "Conclusion").',
-      '- Write like continuous running textbook paragraphs and lists so it reads like a real textbook.',
-      '- Highlight inline labels in bold: **Definition:**, **Theorem / Law:**, **Derivation:**, **Example 1:**, **Example 2:**, **Problem 1:**, **Solution:**, **Key Point:**.',
+      '- Write continuous textbook paragraphs and lists so it reads like a real textbook.',
+      '- Use bold inline labels where appropriate: **Definition:**, **Theorem / Law:**, **Derivation:**, **Example 1:**, **Example 2:**, **Problem 1:**, **Problem 2:**, **Solution:**, **Graph / Diagram Note:**.',
       '- Put every important formula on its own line starting with "> ". Write formulas in plain text with unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). Never use LaTeX or $ signs.',
       '- Allowed Markdown: single "# " title ONLY on line 1 of Page 1, **bold** terms, - bullets, 1. numbered steps, > formula lines, ``` code fences, and | tables |.',
-      '- No emojis. No HTML anywhere except a single <svg> if a diagram fits naturally.',
-      'SVG RULES (optional, max 1 diagram in theory pages):',
-      '- <svg viewBox="0 0 640 320"> with 4 to 7 labeled boxes joined by arrows.',
-      '- Only elements: svg, g, line, path, rect, circle, ellipse, polygon, polyline, text, tspan.',
-      '- Every shape uses stroke="#1e3a8a" stroke-width="2" fill="none". Boxes use rect with rx="6".',
-      '- text elements: font-size="15" text-anchor="middle", no fill attribute, inside viewBox. Do not wrap svg in code fences.'
+      '- No emojis.',
+      visualDirective(scope)
     ].join('\n');
   }
 
   function finalPageInstructions() {
     return [
       'FINAL PAGE RULE (STRICT — IMPORTANT QUESTIONS & BITS ONLY):',
-      'The very last page must contain ZERO theory paragraphs and ZERO section headings (# / ##).',
+      'The very last page must contain ZERO theory paragraphs, ZERO diagrams/tables, and ZERO section headings (# / ##).',
       'Write ONLY exam revision items using bold inline labels:',
       '1. **Important Short Answer Questions:** (list 5 exam questions numbered 1 to 5)',
       '2. **Important Long / Essay Questions:** (list 4 university exam questions numbered 1 to 4)',
@@ -338,7 +301,8 @@
     ].join('\n');
   }
 
-  function buildSingleBatchMessages(topic, subject, totalPages) {
+  function buildSingleBatchMessages(topic, subject, scope) {
+    var totalPages = scope.pages;
     var theoryCount = totalPages - 1;
     var system = [
       'You are a university textbook author writing continuous, exam-ready handwritten textbook pages.',
@@ -352,38 +316,39 @@
       '',
       'PAGE PLAN:',
       '- Start Page 1 with "# ' + topic + '" on the first line, followed immediately by textbook intuition and formal **Definition:** statements.',
-      '- Pages 1 to ' + theoryCount + ' (' + theoryCount + ' pages): Continuous textbook theory, mathematical derivations, key formulas (on "> " lines), worked examples (**Example 1:**, **Example 2:**), and solved practice problems (**Problem 1:**, **Problem 2:** with **Solution:**). About 370–420 words per page.',
+      '- Pages 1 to ' + theoryCount + ' (' + theoryCount + ' pages): Continuous textbook theory, derivations, formulas (on "> " lines), adaptive visuals (only if helpful), worked examples (**Example 1:**, **Example 2:**), and solved problems (**Problem 1:**, **Problem 2:** with **Solution:**). About 370–420 words per page (or ~240 words on a page with an SVG diagram/graph).',
       '- Page ' + totalPages + ' (THE LAST PAGE): ' + finalPageInstructions(),
       '',
-      commonFormatRules()
+      commonFormatRules(scope)
     ].join('\n');
 
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
   }
 
-  function buildSplitBatch1Messages(topic, subject, p1Count, totalPages) {
+  function buildSplitBatch1Messages(topic, subject, p1Count, scope) {
     var system = [
       'You are a university textbook author writing continuous, exam-ready handwritten textbook pages.',
       'Be technically accurate. Write rich, complete textbook theory without skipping steps.'
     ].join(' ');
 
     var user = [
-      'Write the first ' + p1Count + ' pages (Part 1 of a ' + totalPages + '-page textbook chapter) on:',
+      'Write the first ' + p1Count + ' pages (Part 1 of a ' + scope.pages + '-page textbook chapter) on:',
       'TOPIC: ' + topic,
       subject ? ('SUBJECT: ' + subject) : 'SUBJECT: (infer from topic)',
       '',
       'PART 1 PLAN (Pages 1 to ' + p1Count + '):',
-      '- Start Page 1 with "# ' + topic + '" on line 1, then flow directly into textbook theory, intuition, formal **Definition:** entries, core laws, step-by-step derivations, formula boxes ("> "), and initial worked **Example**s.',
-      '- Write ~380–430 words per page across all ' + p1Count + ' pages separated by ---PAGE---.',
+      '- Start Page 1 with "# ' + topic + '" on line 1, then flow directly into textbook theory, intuition, formal **Definition:** entries, core laws, step-by-step derivations, formula boxes ("> "), adaptive diagrams/graphs/tables (if helpful), and initial worked **Example**s.',
+      '- Write ~370–420 words per page across all ' + p1Count + ' pages separated by ---PAGE---.',
       '- Do NOT write Important Questions or Bits yet (those go on the final page in Part 2).',
       '',
-      commonFormatRules()
+      commonFormatRules(scope)
     ].join('\n');
 
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
   }
 
-  function buildSplitBatch2Messages(topic, subject, p1Count, totalPages, part1Tail) {
+  function buildSplitBatch2Messages(topic, subject, p1Count, scope, part1Tail) {
+    var totalPages = scope.pages;
     var remTheory = (totalPages - 1) - p1Count;
     var system = [
       'You are a university textbook author continuing a handwritten textbook chapter seamlessly.',
@@ -399,11 +364,11 @@
       '',
       'WRITE EXACTLY ' + (remTheory + 1) + ' MORE PAGES separated by ---PAGE---:',
       remTheory > 0
-        ? ('- First ' + remTheory + ' page(s): Continue continuous textbook theory, advanced cases, 1 clean inline <svg> block diagram + comparison table, and detailed solved **Problem**s with step-by-step **Solution:** (~370–420 words per page). Do NOT start with a "# " title.')
+        ? ('- First ' + remTheory + ' page(s): Continue continuous textbook theory, any remaining comparison table/graph/diagram (only if needed), and detailed solved **Problem**s with step-by-step **Solution:** (~370–420 words per page). Do NOT start with a "# " title.')
         : '',
       '- Final 1 page (Page ' + totalPages + '): ' + finalPageInstructions(),
       '',
-      commonFormatRules()
+      commonFormatRules(scope)
     ].filter(Boolean).join('\n');
 
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
@@ -415,7 +380,6 @@
     var pages = [];
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i].trim();
-      // Strip any accidental "Page X" line if the model slipped one in
       p = p.replace(/^(?:#{1,3}\s*)?Page\s+\d+(?:\s*\/\s*\d+)?\s*:?\s*\n+/i, '').trim();
       if (p) pages.push(p);
     }
@@ -430,10 +394,9 @@
       el.topic.focus();
       return;
     }
-    var key = getKey();
+    var key = getOrAskKey();
     if (!key) {
-      setStatus('Add and save your Groq API key first (top of the page).', 'error');
-      el.apiKey.focus();
+      setStatus('No API key entered. Tap Generate Textbook Notes again to paste your gsk_ key.', 'error');
       return;
     }
 
@@ -447,14 +410,14 @@
     savePrefs();
 
     try {
-      setStatus('Analyzing topic depth to determine ideal page count...', 'busy');
-      var scope = await classifyTopicScope(key, topic, subject, chosenVal);
+      setStatus('Analyzing topic depth & choosing best formats (diagrams/graphs/tables/text)...', 'busy');
+      var scope = await analyzeTopicPlan(key, topic, subject, chosenVal);
       var targetPages = scope.pages;
       showScope(scope.scopeNote);
 
       if (targetPages <= 5) {
         setStatus('Writing ' + targetPages + ' textbook pages + final Questions & Bits page...', 'busy');
-        var res = await runGroqWithFallback(key, buildSingleBatchMessages(topic, subject, targetPages), 6500, 0.35);
+        var res = await runGroqWithFallback(key, buildSingleBatchMessages(topic, subject, scope), 6500, 0.35);
         usedModel = res.model;
         pages = splitPages(res.text, targetPages);
       } else {
@@ -462,13 +425,13 @@
         var remCount = targetPages - p1Count;
 
         setStatus('Writing Part 1 (Pages 1–' + p1Count + ' of ' + targetPages + ': textbook theory & definitions)...', 'busy');
-        var r1 = await runGroqWithFallback(key, buildSplitBatch1Messages(topic, subject, p1Count, targetPages), 6000, 0.35);
+        var r1 = await runGroqWithFallback(key, buildSplitBatch1Messages(topic, subject, p1Count, scope), 6000, 0.35);
         usedModel = r1.model;
         var pages1 = splitPages(r1.text, p1Count);
         var tail = (pages1[pages1.length - 1] || r1.text).slice(-450);
 
         setStatus('Writing Part 2 (Pages ' + (p1Count + 1) + '–' + targetPages + ': problems & final Questions/Bits page)...', 'busy');
-        var r2 = await runGroqWithFallback(key, buildSplitBatch2Messages(topic, subject, p1Count, targetPages, tail), 6500, 0.35);
+        var r2 = await runGroqWithFallback(key, buildSplitBatch2Messages(topic, subject, p1Count, scope, tail), 6500, 0.35);
         var pages2 = splitPages(r2.text, remCount);
 
         pages = pages1.concat(pages2).slice(0, targetPages);
@@ -581,7 +544,6 @@
 
       m = line.match(RE_HEAD);
       if (m) {
-        // Keep only main topic title on Page 1; convert any extra headings into bold textbook lead-ins
         if (isFirstPage && m[1].length === 1 && out.length === 0) {
           out.push('<h1>' + inline(m[2]) + '</h1>');
         } else {
@@ -725,7 +687,7 @@
   }
 
   /* =====================================================
-     5. NOTEBOOK RENDERING (NO PAGE NUMBERS OR HEADERS)
+     5. NOTEBOOK RENDERING
      ===================================================== */
   function renderNotebook(note) {
     el.pages.textContent = '';
@@ -770,7 +732,7 @@
   function plainText(note) {
     var parts = note.pages.map(function (p) {
       return p.replace(/```[a-z]*\s*<svg[\s\S]*?<\/svg>\s*```/gi, '')
-              .replace(/<svg[\s\S]*?<\/svg>/gi, '[diagram]');
+              .replace(/<svg[\s\S]*?<\/svg>/gi, '[diagram/graph]');
     });
     return note.topic + (note.subject ? ' (' + note.subject + ')' : '') + '\n\n' + parts.join('\n\n----------\n\n');
   }
@@ -921,18 +883,9 @@
   }
 
   function init() {
-    var savedKey = lsGet(KEY_STORE);
-    if (savedKey) el.apiKey.value = savedKey;
-    refreshKeyBadge();
-
     loadPrefs();
     readUrlParams();
     renderHistory();
-
-    el.toggleKeyBtn.addEventListener('click', toggleKey);
-    el.saveKeyBtn.addEventListener('click', saveKey);
-    el.testKeyBtn.addEventListener('click', testKey);
-    el.clearKeyBtn.addEventListener('click', removeKey);
 
     el.fontSelect.addEventListener('change', onLookChange);
     el.inkSelect.addEventListener('change', onLookChange);
