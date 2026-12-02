@@ -1,36 +1,36 @@
-/* PulseNotes AI - docs/app.js (v5: Simple, Easy Exam Notes + Dual-Brain Groq & Gemini Synthesis) */
+/* PulseNotes AI - docs/app.js */
 /* Viswesh & Team, Dept of CSE */
 (function () {
   'use strict';
 
   /* ---------- Constants ---------- */
-  var GROQ_KEY_STORE = 'pn_groq_key';
-  var GEMINI_KEY_STORE = 'pn_gemini_key';
+  var GROQ_STORE = 'pn_groq_key';
+  var GEMINI_STORE = 'pn_gemini_key';
   var PREF_STORE = 'pn_prefs';
   var HIST_STORE = 'pn_history';
-
   var GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
   var GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
-
   var GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
   var GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-
   var MAX_HISTORY = 8;
+  var KEY_ICON = '\uD83D\uDD11';
 
-  /* ---------- Element map ---------- */
+  /* ---------- Element map (all ids exist in index.html) ---------- */
   function $(id) { return document.getElementById(id); }
   var el = {
-    formCard: $('formCard'),
+    keysBtn: $('keysBtn'),
+    keysStatus: $('keysStatus'),
+    keyMsg: $('keyMsg'),
     noteForm: $('noteForm'),
     topic: $('topic'),
     subject: $('subject'),
+    studentName: $('studentName'),
     lengthSelect: $('lengthSelect'),
     fontSelect: $('fontSelect'),
     inkSelect: $('inkSelect'),
     paperSelect: $('paperSelect'),
     generateBtn: $('generateBtn'),
     statusMsg: $('statusMsg'),
-    scopeBox: $('scopeBox'),
     historyList: $('historyList'),
     historyEmpty: $('historyEmpty'),
     clearHistoryBtn: $('clearHistoryBtn'),
@@ -42,7 +42,7 @@
     pages: $('pages')
   };
 
-  var state = { current: null, keyStatusEl: null };
+  var state = { current: null, busy: false };
   var flashTimer = null;
 
   /* ---------- localStorage helpers ---------- */
@@ -67,11 +67,7 @@
     node.textContent = text;
   }
   function setStatus(text, type) { setMsg(el.statusMsg, 'status', text, type); }
-  function showScope(text) {
-    if (!text) { el.scopeBox.hidden = true; el.scopeBox.textContent = ''; return; }
-    el.scopeBox.textContent = text;
-    el.scopeBox.hidden = false;
-  }
+  function setKeyMsg(text, type) { setMsg(el.keyMsg, 'hint', text, type); }
   function flash(text) {
     el.actionMsg.textContent = text;
     if (flashTimer) clearTimeout(flashTimer);
@@ -84,302 +80,184 @@
   }
 
   /* =====================================================
-     1. DUAL API KEY MANAGEMENT (GROQ + GOOGLE GEMINI)
+     1. API KEYS (localStorage only, never in source)
      ===================================================== */
+  function looksGroq(v) { return /^gsk_[A-Za-z0-9_\-]{10,}$/.test(v); }
+  function looksGemini(v) { return !looksGroq(v) && /^[A-Za-z0-9_\-.]{20,}$/.test(v); }
+
   function getKeys() {
-    return {
-      groq: String(lsGet(GROQ_KEY_STORE) || '').trim(),
-      gemini: String(lsGet(GEMINI_KEY_STORE) || '').trim()
-    };
+    return { groq: lsGet(GROQ_STORE) || '', gemini: lsGet(GEMINI_STORE) || '' };
   }
 
-  function updateKeyStatusUI() {
-    if (!state.keyStatusEl) return;
+  function refreshKeys() {
     var k = getKeys();
-    var g1 = k.groq ? 'Groq \u2713' : 'Groq \u2717';
-    var g2 = k.gemini ? 'Gemini \u2713' : 'Gemini \u2717';
-    state.keyStatusEl.textContent = 'Brains: ' + g1 + ' \u00B7 ' + g2;
-    state.keyStatusEl.className = 'hint ' + ((k.groq || k.gemini) ? 'ok' : '');
+    var label = 'No keys';
+    if (k.groq && k.gemini) label = 'Groq + Gemini \u2713';
+    else if (k.groq) label = 'Groq \u2713';
+    else if (k.gemini) label = 'Gemini \u2713';
+    el.keysStatus.textContent = label;
+    el.keysStatus.className = 'badge ' + ((k.groq || k.gemini) ? 'badge-on' : 'badge-off');
   }
 
-  function promptForKeys(forceReset) {
-    var cur = getKeys();
-    if (forceReset && (cur.groq || cur.gemini)) {
-      var wipe = window.confirm('Clear existing saved API keys before entering new ones?\n\nOK = Clear & re-enter | Cancel = Keep existing & update');
-      if (wipe) {
-        lsRemove(GROQ_KEY_STORE);
-        lsRemove(GEMINI_KEY_STORE);
-        cur = { groq: '', gemini: '' };
-      }
-    }
-
-    var gIn = window.prompt(
-      'Brain 1/2 — Paste your Groq API key (starts with gsk_).\n' +
-      (cur.groq ? '(Leave blank to keep your saved Groq key)' : '(Leave blank to skip Groq)')
-    );
-    if (gIn !== null) {
-      var gTrim = gIn.trim();
-      if (gTrim) lsSet(GROQ_KEY_STORE, gTrim);
-    }
-
-    var mIn = window.prompt(
-      'Brain 2/2 — Paste your Google Gemini API key (starts with AIza).\n' +
-      (cur.gemini ? '(Leave blank to keep your saved Gemini key)' : '(Leave blank to skip Gemini)')
-    );
-    if (mIn !== null) {
-      var mTrim = mIn.trim();
-      if (mTrim) lsSet(GEMINI_KEY_STORE, mTrim);
-    }
-
-    updateKeyStatusUI();
-    return getKeys();
+  function promptForKey(label, store, validate, hint) {
+    var cur = lsGet(store);
+    var msg = label + ' API key (' + hint + ')\n' +
+      (cur ? 'A key is already saved. Leave empty to keep it, or type CLEAR to remove it.'
+           : 'Leave empty to skip.');
+    var v = window.prompt(msg, '');
+    if (v === null) return 'cancel';
+    v = v.trim();
+    if (!v) return 'keep';
+    if (v.toUpperCase() === 'CLEAR') { lsRemove(store); return 'cleared'; }
+    if (!validate(v)) return 'invalid';
+    if (!lsSet(store, v)) return 'invalid';
+    return 'saved';
   }
 
-  function mountKeyControls() {
-    if (!el.formCard) return;
-    var bar = document.createElement('div');
-    bar.className = 'card-head';
-    bar.style.marginTop = '8px';
-    bar.style.marginBottom = '4px';
-
-    var info = document.createElement('span');
-    info.className = 'hint';
-    info.style.margin = '0';
-    state.keyStatusEl = info;
-
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn btn-ghost btn-small';
-    btn.textContent = '\uD83D\uDD11 API Keys';
-    btn.addEventListener('click', function () {
-      var updated = promptForKeys(true);
-      if (updated.groq && updated.gemini) {
-        setStatus('Both Groq and Gemini keys saved! Dual-Brain Simple Notes ready.', 'ok');
-      } else if (updated.groq || updated.gemini) {
-        setStatus('1 API key saved. Add the second key anytime for Dual-Brain synthesis.', 'ok');
-      }
-    });
-
-    bar.appendChild(info);
-    bar.appendChild(btn);
-
-    var titleEl = $('formTitle');
-    if (titleEl && titleEl.parentNode === el.formCard) {
-      titleEl.insertAdjacentElement('afterend', bar);
+  function manageKeys() {
+    var g = promptForKey('Groq', GROQ_STORE, looksGroq, 'starts with gsk_');
+    var m = 'cancel';
+    if (g !== 'cancel') {
+      m = promptForKey('Gemini', GEMINI_STORE, looksGemini, 'from Google AI Studio');
+    }
+    refreshKeys();
+    var k = getKeys();
+    if (g === 'invalid' || m === 'invalid') {
+      setKeyMsg('One key did not look right and was not saved. Please try again.', 'error');
+    } else if (k.groq && k.gemini) {
+      setKeyMsg('Both keys saved. Dual-brain mode is on: two AIs write, then one clean set of notes is made.', 'ok');
+    } else if (k.groq || k.gemini) {
+      setKeyMsg('One key saved. Add the other one later to turn on dual-brain mode.', 'ok');
     } else {
-      el.formCard.insertBefore(bar, el.noteForm);
+      setKeyMsg('No key saved. Tap ' + KEY_ICON + ' API Keys to add one.', '');
     }
-    updateKeyStatusUI();
   }
 
-  function friendlyError(err) {
-    if (err && (err.status === 401 || err.status === 403)) {
-      return 'Invalid or expired API key. Tap "\uD83D\uDD11 API Keys" to update your key.';
+  function promptAnyKey() {
+    var v = window.prompt('Paste your Groq key (gsk_...) or your Gemini key. It is saved only in this browser. You can add the second key later with the ' + KEY_ICON + ' API Keys button.', '');
+    if (!v) return false;
+    v = v.trim();
+    if (looksGroq(v)) {
+      lsSet(GROQ_STORE, v);
+    } else if (looksGemini(v)) {
+      lsSet(GEMINI_STORE, v);
+    } else {
+      setKeyMsg('That does not look like a valid key.', 'error');
+      return false;
     }
-    if (err && err.status === 429) return 'API rate limit reached. Wait a minute and try again.';
-    return (err && err.message) ? err.message : 'Something went wrong.';
+    refreshKeys();
+    setKeyMsg('Key saved in this browser only.', 'ok');
+    return true;
   }
 
   /* =====================================================
-     2. GROQ & GOOGLE GEMINI API CLIENTS
+     2. NETWORK + ERRORS
      ===================================================== */
-  async function fetchJsonWithTimeout(url, options, ms) {
+  function makeErr(msg, status) {
+    var e = new Error(msg);
+    e.status = status;
+    return e;
+  }
+
+  function isKeyError(e) {
+    if (!e) return false;
+    if (e.status === 401) return true;
+    return /api key not valid|invalid api key|api_key_invalid|incorrect api key/i.test(String(e.message || ''));
+  }
+
+  function friendlyError(err) {
+    if (!err) return 'Something went wrong.';
+    if (isKeyError(err)) return 'API key rejected. Tap ' + KEY_ICON + ' API Keys and check it.';
+    if (err.status === 429) return 'Rate limit reached. Wait a minute and try again.';
+    return err.message || 'Something went wrong.';
+  }
+
+  async function postJson(url, headers, body, timeoutMs) {
     var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, ms || 120000);
+    var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 150000);
     try {
-      var opts = Object.assign({}, options, { signal: ctrl.signal });
-      var res = await fetch(url, opts);
+      var res = await fetch(url, {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify(body),
+        signal: ctrl.signal
+      });
       var data = null;
       try { data = await res.json(); } catch (e) { data = null; }
       if (!res.ok) {
         var msg = (data && data.error && data.error.message) ? data.error.message : ('HTTP ' + res.status);
-        var err = new Error(msg);
-        err.status = res.status;
-        throw err;
+        throw makeErr(msg, res.status);
       }
       return data;
     } catch (e) {
-      if (e && e.name === 'AbortError') {
-        var t = new Error('Request timed out.');
-        t.status = 0;
-        throw t;
-      }
-      if (e && e.status === undefined) {
-        var n = new Error('Network error. Check your internet connection.');
-        n.status = 0;
-        throw n;
-      }
+      if (e && e.name === 'AbortError') throw makeErr('Request timed out.', 0);
+      if (e && typeof e.status === 'undefined') throw makeErr('Network error. Check your internet connection.', 0);
       throw e;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function callGroq(key, messages, maxTokens, temp) {
+  async function runGroq(key, system, user, maxTokens) {
     var lastErr = null;
-    for (var k = 0; k < GROQ_MODELS.length; k++) {
+    for (var i = 0; i < GROQ_MODELS.length; i++) {
       try {
-        var data = await fetchJsonWithTimeout(GROQ_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + key
-          },
-          body: JSON.stringify({
-            model: GROQ_MODELS[k],
-            messages: messages,
-            temperature: temp,
-            max_tokens: maxTokens,
-            reasoning_effort: 'low'
-          })
-        }, 120000);
-        var choice = data && data.choices && data.choices[0];
-        var txt = (choice && choice.message && choice.message.content) ? choice.message.content : '';
-        if (!txt || txt.trim().length < 60) throw new Error('Groq returned an empty reply.');
-        return { text: txt.trim(), source: 'Groq (' + GROQ_MODELS[k] + ')' };
-      } catch (err) {
-        lastErr = err;
-        if (err && (err.status === 401 || err.status === 403)) throw err;
+        var data = await postJson(GROQ_URL, {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + key
+        }, {
+          model: GROQ_MODELS[i],
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user }
+          ],
+          temperature: 0.35,
+          max_tokens: maxTokens,
+          reasoning_effort: 'low'
+        });
+        var ch = data && data.choices && data.choices[0];
+        var text = (ch && ch.message && ch.message.content) ? ch.message.content : '';
+        if (!text || text.trim().length < 150) throw makeErr('The AI returned an empty reply.', 0);
+        return text;
+      } catch (e) {
+        lastErr = e;
+        if (isKeyError(e)) break;
       }
     }
-    throw lastErr || new Error('Groq unavailable.');
+    throw lastErr || makeErr('No reply from the AI.', 0);
   }
 
-  async function callGemini(key, messages, maxTokens, temp) {
-    var sysParts = [];
-    var userParts = [];
-    for (var i = 0; i < messages.length; i++) {
-      if (messages[i].role === 'system') sysParts.push(messages[i].content);
-      else userParts.push(messages[i].content);
-    }
-
+  async function runGemini(key, system, user, maxTokens) {
     var lastErr = null;
-    for (var m = 0; m < GEMINI_MODELS.length; m++) {
+    for (var i = 0; i < GEMINI_MODELS.length; i++) {
       try {
-        var url = GEMINI_BASE + encodeURIComponent(GEMINI_MODELS[m]) + ':generateContent?key=' + encodeURIComponent(key);
-        var payload = {
-          contents: [{ role: 'user', parts: [{ text: userParts.join('\n\n') }] }],
+        var data = await postJson(GEMINI_BASE + GEMINI_MODELS[i] + ':generateContent', {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key
+        }, {
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: user }] }],
           generationConfig: {
-            temperature: temp,
-            maxOutputTokens: maxTokens
+            temperature: 0.35,
+            maxOutputTokens: maxTokens,
+            thinkingConfig: { thinkingBudget: 0 }
           }
-        };
-        if (sysParts.length) {
-          payload.systemInstruction = { parts: [{ text: sysParts.join('\n') }] };
-        }
-
-        var data = await fetchJsonWithTimeout(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        }, 120000);
-
+        });
         var cand = data && data.candidates && data.candidates[0];
-        var parts = (cand && cand.content && cand.content.parts) || [];
-        var txt = parts.map(function (p) { return p.text || ''; }).join('');
-        if (!txt || txt.trim().length < 60) throw new Error('Gemini returned an empty reply.');
-        return { text: txt.trim(), source: 'Gemini (' + GEMINI_MODELS[m] + ')' };
-      } catch (err) {
-        lastErr = err;
-        if (err && (err.status === 401 || err.status === 403)) throw err;
+        var parts = (cand && cand.content && cand.content.parts) ? cand.content.parts : [];
+        var text = parts.map(function (p) { return (p && !p.thought && p.text) ? p.text : ''; }).join('');
+        if (!text || text.trim().length < 150) throw makeErr('The AI returned an empty reply.', 0);
+        return text;
+      } catch (e) {
+        lastErr = e;
+        if (isKeyError(e)) break;
       }
     }
-    throw lastErr || new Error('Gemini unavailable.');
+    throw lastErr || makeErr('No reply from the AI.', 0);
   }
 
   /* =====================================================
-     3. DUAL-BRAIN PARALLEL RUNNER + SIMPLE SINGLE-ANSWER MERGER
-     ===================================================== */
-  function buildMergeMessages(topic, subject, expectedPages, draftA, draftB) {
-    var sys = [
-      'You are a friendly, clear exam-prep tutor.',
-      'You are given two independent drafts (Draft A from Groq and Draft B from Google Gemini) on the exact same topic.',
-      'Combine the clearest, easiest-to-understand explanations from both into ONE simple, beginner-friendly final set of notes.',
-      'Remove heavy academic jargon, long complex derivations, and unnecessary clutter.'
-    ].join(' ');
-
-    var usr = [
-      'TOPIC: ' + topic,
-      subject ? ('SUBJECT: ' + subject) : '',
-      'TARGET PAGE COUNT: Exactly ' + expectedPages + ' pages separated by ---PAGE---.',
-      '',
-      'SIMPLE MERGE RULES:',
-      '- Pick the simplest, clearest **Definition:**, easiest **Key Points**, clearest **Example**s, and best exam questions/bits from Draft A and Draft B.',
-      '- Keep sentences short, direct, and easy for a student to memorize before an exam.',
-      '- Output ONLY ONE unified set of notes—NEVER side-by-side, NEVER mention Draft A, Draft B, Groq, or Gemini.',
-      '- NEVER output any <svg> diagrams or complex charts.',
-      '- Keep formatting strictly clean:',
-      '  * Separate pages with a line containing exactly ---PAGE---.',
-      '  * NO page numbers ("Page 1", "1/3") anywhere.',
-      '  * NO section headings ("## ", "### ", "1. Introduction", "Conclusion"). Use bold inline labels (**Definition:**, **Simple Explanation:**, **Key Points:**, **Example 1:**, **Important Formula:**).',
-      '  * Put any key formula on a "> " line using plain text + unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). No $ signs.',
-      '  * Keep the very last page strictly for Important Questions & Exam Bits + Answer Key only.',
-      '',
-      '=== DRAFT A (GROQ) ===',
-      draftA,
-      '',
-      '=== DRAFT B (GOOGLE GEMINI) ===',
-      draftB
-    ].join('\n');
-
-    return [{ role: 'system', content: sys }, { role: 'user', content: usr }];
-  }
-
-  async function generateDualBrainBatch(keys, topic, subject, expectedPages, messages, maxTokens) {
-    var tasks = [];
-    if (keys.groq) tasks.push(callGroq(keys.groq, messages, maxTokens, 0.35));
-    if (keys.gemini) tasks.push(callGemini(keys.gemini, messages, maxTokens, 0.35));
-
-    var results = await Promise.allSettled(tasks);
-    var fulfilled = [];
-    var errors = [];
-    for (var i = 0; i < results.length; i++) {
-      if (results[i].status === 'fulfilled') fulfilled.push(results[i].value);
-      else errors.push(results[i].reason);
-    }
-
-    if (!fulfilled.length) {
-      throw errors[0] || new Error('Both AI brains failed to respond.');
-    }
-
-    if (fulfilled.length === 1) {
-      return {
-        text: fulfilled[0].text,
-        modeLabel: fulfilled[0].source + ' (Simple Mode)'
-      };
-    }
-
-    setStatus('Both brains answered! Simplifying & merging Groq + Gemini into 1 easy answer...', 'busy');
-    var mergeMsgs = buildMergeMessages(topic, subject, expectedPages, fulfilled[0].text, fulfilled[1].text);
-
-    if (keys.gemini) {
-      try {
-        var mergedG = await callGemini(keys.gemini, mergeMsgs, maxTokens + 600, 0.2);
-        return {
-          text: mergedG.text,
-          modeLabel: 'Dual-Brain Simple Notes (Groq + Gemini \u2192 1 Easy Answer)'
-        };
-      } catch (e1) { /* fallback below */ }
-    }
-    if (keys.groq) {
-      try {
-        var mergedQ = await callGroq(keys.groq, mergeMsgs, maxTokens, 0.2);
-        return {
-          text: mergedQ.text,
-          modeLabel: 'Dual-Brain Simple Notes (Groq + Gemini \u2192 1 Easy Answer)'
-        };
-      } catch (e2) { /* fallback below */ }
-    }
-
-    var best = fulfilled[0].text.length <= fulfilled[1].text.length ? fulfilled[0] : fulfilled[1];
-    return {
-      text: best.text,
-      modeLabel: 'Dual-Brain Simple Pick (' + best.source + ')'
-    };
-  }
-
-  /* =====================================================
-     4. PREFERENCES (font, ink, paper, length)
+     3. PREFERENCES (font, ink, paper, length, name)
      ===================================================== */
   function applyLook() {
     el.notebook.setAttribute('data-font', el.fontSelect.value);
@@ -392,7 +270,8 @@
       font: el.fontSelect.value,
       ink: el.inkSelect.value,
       paper: el.paperSelect.value,
-      length: el.lengthSelect.value
+      length: el.lengthSelect.value,
+      student: el.studentName.value.trim()
     }));
   }
 
@@ -402,158 +281,328 @@
     if (p.ink) setSelect(el.inkSelect, p.ink);
     if (p.paper) setSelect(el.paperSelect, p.paper);
     if (p.length) setSelect(el.lengthSelect, String(p.length));
+    if (p.student) el.studentName.value = p.student;
     applyLook();
+    syncSampleHeader();
+  }
+
+  function syncSampleHeader() {
+    var heads = el.pages.querySelectorAll('.ph-name');
+    var name = el.studentName.value.trim();
+    for (var i = 0; i < heads.length; i++) {
+      heads[i].textContent = name || (state.current ? '' : 'Your Name / Roll No');
+    }
   }
 
   /* =====================================================
-     5. SIMPLE TOPIC PLANNER (COMPACT & LIGHTWEIGHT)
+     4. PROMPTS
      ===================================================== */
-  function decideSimplePlan(topic, chosenVal) {
-    var lower = topic.toLowerCase();
-    var isComparison = /\b(vs|versus|difference|compare|comparison|types of)\b/.test(lower);
-    var isCoding = /\b(program|code|algorithm|c\+\+|python|java|array|pointer|loop|function|sort|search|linked list|stack|queue)\b/.test(lower);
+  function buildSystem() {
+    return 'You are an expert tutor who writes simple, exam-ready study notes like a top student. ' +
+      'Use plain, beginner-friendly English. Be technically accurate: every formula and every numerical example must be correct, step by step. ' +
+      'Never mention being an AI.';
+  }
 
-    var p = 3;
-    if (chosenVal !== 'auto') {
-      p = Math.max(2, Math.min(10, parseInt(chosenVal, 10) || 3));
-    } else {
-      // Keep auto mode crisp and simple: 2-3 pages for normal topics, 4 pages for broader ones
-      p = topic.length > 42 || /\b(and|&|types|classification|applications)\b/.test(lower) ? 4 : 3;
+  function buildJudgeSystem() {
+    return 'You are a strict senior examiner and expert tutor. You merge two sets of notes on the same topic into ONE accurate, simple set of notes. ' +
+      'You never mention that there were two sets, drafts, versions, AI tools, Groq or Gemini.';
+  }
+
+  function pagesText(spec) {
+    return spec.minPages === spec.maxPages
+      ? (spec.minPages + ' pages')
+      : (spec.minPages + ' or ' + spec.maxPages + ' pages (use ' + spec.minPages + ' for a small topic, ' + spec.maxPages + ' for a bigger one)');
+  }
+
+  function formatRules(spec) {
+    return [
+      'FORMAT RULES (follow strictly):',
+      '- Output ONLY the notes. No introduction, no closing remarks, no mention of AI or models.',
+      '- Use simple, plain, beginner-friendly English. Short paragraphs of 2 to 4 lines and clean bullet points starting with "- ". Avoid heavy jargon and long derivations; explain any technical word in simple terms.',
+      '- Write about 180 to 230 words per content page so each page fits one A4 notebook page.',
+      '- Separate pages with a line containing exactly ---PAGE--- (nothing else on that line). Do not put it before the first page or after the last page.',
+      spec.first
+        ? '- Line 1 of page 1 must be a "# " title with the topic name (short and clean). No other "#" line anywhere.'
+        : '- Do NOT write any "#" heading and do not repeat a title.',
+      '- Never use "##" or "###" headings, numbered section titles such as "1. Introduction", or a "Conclusion" heading. Never write page numbers such as "Page 1" or "1/4".',
+      '- Start each section with a bold inline label on its own line: **Definition:**, **Simple Explanation:**, **Key Points:**, **Example 1:**, **Important Formula:** (use the ones that fit; similar short labels like **Remember:** are fine).',
+      '- Put each key formula on its own line starting with "> " in plain text using Unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). Never use LaTeX or $ signs.',
+      '- Do NOT create <svg> diagrams, graphs, charts or any HTML. No emojis.',
+      '- Add ONE small 2-column comparison table (Markdown | format, maximum 4 or 5 short rows) ONLY if the topic compares two things (for example "vs" or "difference between"). Otherwise use no tables.',
+      '- For programming topics only, include one short beginner-friendly code snippet (maximum 10 lines) in a ``` fenced block.'
+    ];
+  }
+
+  function examRules() {
+    return [
+      'LAST PAGE RULE (strict): the very last page is the exam page. It has ZERO theory paragraphs and ONLY these four sections, each starting with its bold label on its own line, in this order:',
+      '**Important Short Answer Questions:** then exactly 5 short questions, numbered 1 to 5, one line each.',
+      '**Important Long / Essay Questions:** then exactly 4 university-style essay questions, numbered 1 to 4.',
+      '**Exam Bits (MCQs & Fill in the Blanks):** then exactly 8 objective bits numbered 1 to 8, mixing 4-option MCQs (write the options inline as (a) ... (b) ... (c) ... (d) ... on the same line) and fill-in-the-blanks (use ______).',
+      '**Bits Answer Key:** then ONE compact line with the answers 1 to 8, for example: 1-b, 2-c, 3-heap, 4-a, ...',
+      'Keep every question short so the whole exam page fits on ONE A4 page.'
+    ];
+  }
+
+  function structureText(spec) {
+    var tail = spec.last
+      ? 'The LAST page is the exam page; every page before it is a content page.'
+      : 'Every page in this part is a content page. Do NOT write the exam page yet.';
+    if (spec.first && spec.last) {
+      return 'STRUCTURE: Start with **Definition:**, **Simple Explanation:** and **Key Points:**, then core ideas, types or steps and important formulas, then 1 or 2 simple worked examples (**Example 1:**, **Example 2:**) and a few quick memory tips. ' + tail;
     }
-
-    var extraHint = isComparison
-      ? 'Include ONE tiny, simple 2-column comparison table (max 4-5 short rows) if helpful.'
-      : isCoding
-        ? 'Include ONE short, beginner-friendly code snippet (max 10 lines) if helpful.'
-        : 'Use plain paragraphs and simple bullet points ONLY—no tables and no diagrams.';
-
-    return {
-      pages: p,
-      extraHint: extraHint,
-      summary: 'Simple Notes Mode (' + p + ' Pages): Easy definitions, bullet points & simple examples on Pages 1–' +
-        (p - 1) + '; Important Questions & Bits on Page ' + p + '.'
-    };
+    if (spec.first) {
+      return 'STRUCTURE: This part is the theory part: **Definition:**, **Simple Explanation:**, **Key Points:**, core ideas, types or steps and important formulas. Do NOT write the worked examples or the exam page yet. ' + tail;
+    }
+    return 'STRUCTURE: Continue the notes with simple worked examples (**Example 1:**, **Example 2:** and so on), real-life uses, common mistakes and quick memory tips. ' + tail;
   }
 
-  function simpleFormatRules(plan) {
+  function continuityText(spec) {
+    if (spec.first || !spec.tail) return [];
     return [
-      'STRICT SIMPLE NOTES FORMAT RULES:',
-      '- Write in simple, plain, beginner-friendly English. Avoid heavy jargon, long complex derivations, and walls of dense text.',
-      '- Keep paragraphs short (2 to 4 lines max) and use clear bullet points so any student can read and remember fast.',
-      '- Output ONLY the notes content. No intro chatter, no closing remarks.',
-      '- Separate pages with a line containing exactly ---PAGE--- (and nothing else on that line).',
-      '- DO NOT write any page numbers anywhere (no "Page 1", no "1/3", no page footers).',
-      '- DO NOT write section headings (no "## ", no "### ", no "1. Introduction", no "Theory", no "Conclusion").',
-      '- Use short bold inline labels: **Definition:**, **Simple Explanation:**, **Key Points:**, **How It Works:**, **Example 1:**, **Example 2:**, **Important Formula:**.',
-      '- Put any key formula on its own line starting with "> ". Write formulas in plain text with unicode symbols (\u00B2, \u221A, \u222B, \u03A3, \u03C0, \u2192). Never use LaTeX or $ signs.',
-      '- NEVER draw any <svg> diagrams, graphs, or charts. ' + plan.extraHint,
-      '- Allowed Markdown: single "# " title ONLY on line 1 of Page 1, **bold** terms, - bullets, 1. numbered steps, > formula lines, and (only if comparing two things) a small | table |.',
-      '- No emojis.'
-    ].join('\n');
-  }
-
-  function finalPageInstructions() {
-    return [
-      'FINAL PAGE RULE (STRICT — IMPORTANT QUESTIONS & BITS ONLY):',
-      'The very last page must contain ZERO theory paragraphs, ZERO tables, and ZERO section headings (# / ##).',
-      'Write ONLY exam revision items using bold inline labels:',
-      '1. **Important Short Answer Questions:** (list 5 short exam questions numbered 1 to 5)',
-      '2. **Important Long / Essay Questions:** (list 4 university exam questions numbered 1 to 4)',
-      '3. **Exam Bits (MCQs & Fill in the Blanks):** (list 8 simple objective bits numbered 1 to 8, mixing 4-option MCQs and fill-in-the-blank bits)',
-      '4. **Bits Answer Key:** (compact one-line answers 1 to 8 at the bottom of that last page).'
-    ].join('\n');
-  }
-
-  function buildSingleBatchMessages(topic, subject, plan) {
-    var totalPages = plan.pages;
-    var theoryCount = totalPages - 1;
-    var system = [
-      'You are a friendly teacher writing simple, crystal-clear, easy-to-memorize handwritten exam notes.',
-      'Keep everything straightforward, beginner-friendly, and free of unnecessary depth.'
-    ].join(' ');
-
-    var user = [
-      'Write exactly ' + totalPages + ' simple pages on:',
-      'TOPIC: ' + topic,
-      subject ? ('SUBJECT: ' + subject) : '',
       '',
-      'PAGE PLAN:',
-      '- Start Page 1 with "# ' + topic + '" on line 1, followed immediately by a short **Definition:** (2–3 simple lines) and **Simple Explanation:**.',
-      '- Pages 1 to ' + theoryCount + ' (' + theoryCount + ' pages): Easy-to-understand explanation, bulleted **Key Points:**, key formula (if any, on a "> " line), and 1–2 short, easy **Example**s. Keep each page light and spacious (~260–310 words per page, NOT dense).',
-      '- Page ' + totalPages + ' (THE LAST PAGE): ' + finalPageInstructions(),
-      '',
-      simpleFormatRules(plan)
-    ].filter(Boolean).join('\n');
-
-    return [{ role: 'system', content: system }, { role: 'user', content: user }];
-  }
-
-  function buildSplitBatch1Messages(topic, subject, p1Count, plan) {
-    var system = [
-      'You are a friendly teacher writing simple, crystal-clear, easy-to-memorize handwritten exam notes.',
-      'Keep explanations light, plain, and easy to understand without heavy jargon.'
-    ].join(' ');
-
-    var user = [
-      'Write the first ' + p1Count + ' simple pages (Part 1 of ' + plan.pages + ' pages) on:',
-      'TOPIC: ' + topic,
-      subject ? ('SUBJECT: ' + subject) : '',
-      '',
-      'PART 1 PLAN (Pages 1 to ' + p1Count + '):',
-      '- Start Page 1 with "# ' + topic + '" on line 1, followed by a simple **Definition:**, **Simple Explanation:**, and clear bulleted **Key Points:**.',
-      '- Write ~260–310 words per page across all ' + p1Count + ' pages separated by ---PAGE---.',
-      '- Do NOT write Important Questions or Bits yet (those go on the final page in Part 2).',
-      '',
-      simpleFormatRules(plan)
-    ].filter(Boolean).join('\n');
-
-    return [{ role: 'system', content: system }, { role: 'user', content: user }];
-  }
-
-  function buildSplitBatch2Messages(topic, subject, p1Count, plan, part1Tail) {
-    var totalPages = plan.pages;
-    var remTheory = (totalPages - 1) - p1Count;
-    var system = [
-      'You are a friendly teacher continuing simple, easy-to-read exam notes.',
-      'Keep examples short, clear, and beginner-friendly.'
-    ].join(' ');
-
-    var user = [
-      'Continue the simple notes on "' + topic + '"' + (subject ? ' (' + subject + ')' : '') + '.',
-      'The previous page ended with this text (continue smoothly without repeating it):',
+      'CONTINUITY: These pages continue notes that are already written. Here is the end of the previous pages. Do NOT repeat anything from it, do NOT write a title, and continue smoothly from this point:',
       '"""',
-      part1Tail,
-      '"""',
-      '',
-      'WRITE EXACTLY ' + (remTheory + 1) + ' MORE PAGES separated by ---PAGE---:',
-      remTheory > 0
-        ? ('- First ' + remTheory + ' page(s): Continue with simple **Key Points:**, real-life uses, and 1–2 short, easy **Example**s (~260–310 words per page). Do NOT start with a "# " title.')
-        : '',
-      '- Final 1 page (Page ' + totalPages + '): ' + finalPageInstructions(),
-      '',
-      simpleFormatRules(plan)
-    ].filter(Boolean).join('\n');
-
-    return [{ role: 'system', content: system }, { role: 'user', content: user }];
+      spec.tail,
+      '"""'
+    ];
   }
 
-  function splitPages(text, maxCount) {
-    var clean = String(text || '').replace(/\r/g, '').trim();
-    // Strip any accidental SVG blocks if a model ever outputs one
-    clean = clean.replace(/```[a-z]*\s*<svg[\s\S]*?<\/svg>\s*```/gi, '')
-                 .replace(/<svg[\s\S]*?<\/svg>/gi, '');
+  function buildDraftPrompt(spec) {
+    var L = [];
+    L.push('Write exactly ' + pagesText(spec) + ' of study notes' +
+      (spec.partCount > 1 ? ' (this is part ' + spec.partNo + ' of ' + spec.partCount + ' of one longer set of notes)' : '') + '.');
+    L.push('');
+    L.push('TOPIC: ' + spec.topic);
+    L.push('SUBJECT: ' + (spec.subject || '(not given, infer it from the topic)'));
+    L = L.concat(continuityText(spec));
+    L.push('');
+    L.push(structureText(spec));
+    L.push('');
+    L = L.concat(formatRules(spec));
+    if (spec.last) { L.push(''); L = L.concat(examRules()); }
+    return L.join('\n');
+  }
+
+  function buildJudgePrompt(spec, drafts) {
+    var L = [];
+    L.push('Below are two independently written sets of notes on the same topic. Produce ONE final set of notes.');
+    L.push('');
+    L.push('YOUR TASKS:');
+    L.push('1. Check every fact, formula and calculation. Fix any mistake.');
+    L.push('2. Keep the clearest, simplest explanations and the best examples from both sets. Remove repetition.');
+    L.push('3. Output ONE single unified set of notes in the exact format below. Never show the two sets side by side. Never mention that there were two sets, drafts, versions, AI tools, Groq or Gemini.');
+    L.push('4. The final output must contain exactly ' + pagesText(spec) + '.');
+    L.push('');
+    L.push('TOPIC: ' + spec.topic);
+    L.push('SUBJECT: ' + (spec.subject || '(not given, infer it from the topic)'));
+    L = L.concat(continuityText(spec));
+    L.push('');
+    L.push(structureText(spec));
+    L.push('');
+    L = L.concat(formatRules(spec));
+    if (spec.last) { L.push(''); L = L.concat(examRules()); }
+    L.push('');
+    for (var i = 0; i < drafts.length; i++) {
+      L.push('=== NOTES SET ' + (i + 1) + ' START ===');
+      L.push(drafts[i].text);
+      L.push('=== NOTES SET ' + (i + 1) + ' END ===');
+      L.push('');
+    }
+    L.push('Now output ONLY the final merged notes.');
+    return L.join('\n');
+  }
+
+  /* =====================================================
+     5. TEXT CLEANING + PAGE SPLITTING
+     ===================================================== */
+  function stripHtml(s) {
+    return String(s || '')
+      .replace(/<svg[\s\S]*?<\/svg>/gi, '')
+      .replace(/<(script|style|iframe|object|embed)[\s\S]*?<\/\1>/gi, '')
+      .replace(/<svg[\s\S]*$/i, '')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/?(?:svg|g|path|rect|circle|ellipse|line|polygon|polyline|text|tspan|defs|marker|script|style|iframe|object|embed|img|a|div|span|p|b|i|u|em|strong|sub|sup|table|thead|tbody|tr|td|th|ul|ol|li|html|head|body|h[1-6])\b[^>]*>/gi, '');
+  }
+
+  function splitPages(text) {
+    var clean = stripHtml(text).replace(/\r/g, '').trim();
+    if (/^```(?:markdown|md|text)?\s*\n/i.test(clean) && /\n```\s*$/.test(clean)) {
+      clean = clean.replace(/^```(?:markdown|md|text)?\s*\n/i, '').replace(/\n```\s*$/, '');
+    }
     var parts = clean.split(/^[ \t]*-{2,}[ \t]*PAGE(?:[ \t]*\d+)?[ \t]*-{2,}[ \t]*$/im);
     var pages = [];
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i].trim();
-      p = p.replace(/^(?:#{1,3}\s*)?Page\s+\d+(?:\s*\/\s*\d+)?\s*:?\s*\n+/i, '').trim();
       if (p) pages.push(p);
     }
-    return maxCount ? pages.slice(0, maxCount) : pages;
+    return pages;
+  }
+
+  function fitPages(pages, spec) {
+    if (pages.length > spec.maxPages) {
+      if (spec.last) pages = pages.slice(0, spec.maxPages - 1).concat(pages[pages.length - 1]);
+      else pages = pages.slice(0, spec.maxPages);
+    }
+    return pages;
+  }
+
+  function bestDraft(drafts) {
+    var best = drafts[0];
+    var bestN = splitPages(best.text).length;
+    for (var i = 1; i < drafts.length; i++) {
+      var n = splitPages(drafts[i].text).length;
+      if (n > bestN) { best = drafts[i]; bestN = n; }
+    }
+    return best;
+  }
+
+  function tailOf(pages) {
+    var t = pages.join('\n').replace(/\s+$/, '');
+    if (t.length > 1400) {
+      t = t.slice(-1400);
+      var nl = t.indexOf('\n');
+      if (nl > -1 && nl < 300) t = t.slice(nl + 1);
+    }
+    return t;
+  }
+
+  var RE_FENCE = /^\s*```/;
+  var RE_HEAD = /^\s*(#{1,6})\s+(.*?)\s*#*\s*$/;
+  var RE_HR = /^\s*([-*_])(\s*\1){2,}\s*$/;
+  var RE_QUOTE = /^\s*>/;
+  var RE_UL = /^\s*([-*\u2022])\s+/;
+  var RE_OL = /^\s*\d+[.)]\s+/;
+  var RE_PAGENUM = /^(?:\*\*)?\(?\s*(?:page\s*\d+(?:\s*(?:\/|of)\s*\d+)?|\d+\s*\/\s*\d+|-\s*\d+\s*-)\s*\)?(?:\*\*)?$/i;
+
+  function normalizePage(md, idx, topic) {
+    var lines = String(md).replace(/\r/g, '').split('\n');
+    var out = [];
+    var titleDone = false;
+    var inCode = false;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (RE_FENCE.test(line)) { inCode = !inCode; out.push(line); continue; }
+      if (inCode) { out.push(line); continue; }
+      var t = line.trim();
+      if (RE_PAGENUM.test(t)) continue;
+      if (RE_HR.test(line)) continue;
+      var m = line.match(RE_HEAD);
+      if (m) {
+        var text = m[2].replace(/\*\*/g, '').trim();
+        if (!text) continue;
+        if (idx === 0 && !titleDone) {
+          out.push('# ' + text);
+          titleDone = true;
+        } else {
+          out.push('**' + text.replace(/[:\uFF1A]\s*$/, '') + ':**');
+        }
+        continue;
+      }
+      out.push(line);
+    }
+    if (idx === 0 && !titleDone) out.unshift('# ' + topic);
+    return out.join('\n').trim();
+  }
+
+  /* =====================================================
+     6. DUAL-BRAIN GENERATION
+     ===================================================== */
+  async function runJudge(keys, system, user) {
+    var lastErr = null;
+    var order = [];
+    if (keys.groq) order.push('groq');
+    if (keys.gemini) order.push('gemini');
+    for (var i = 0; i < order.length; i++) {
+      try {
+        var text = order[i] === 'groq'
+          ? await runGroq(keys.groq, system, user, 6500)
+          : await runGemini(keys.gemini, system, user, 8192);
+        if (text && text.trim().length > 150) return text;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || makeErr('Merging failed.', 0);
+  }
+
+  async function writeBatch(keys, spec, info) {
+    var prefix = spec.partCount > 1 ? ('Part ' + spec.partNo + ' of ' + spec.partCount + ': ') : '';
+    var dual = !!(keys.groq && keys.gemini);
+    setStatus(prefix + (dual ? 'two AI brains are writing your notes... this can take a minute or two.' : 'writing your notes... this can take a minute.'), 'busy');
+
+    var system = buildSystem();
+    var user = buildDraftPrompt(spec);
+    var names = [];
+    var jobs = [];
+    if (keys.groq) { names.push('Groq'); jobs.push(runGroq(keys.groq, system, user, 5800)); }
+    if (keys.gemini) { names.push('Gemini'); jobs.push(runGemini(keys.gemini, system, user, 8192)); }
+
+    var results = await Promise.allSettled(jobs);
+    var drafts = [];
+    var firstErr = null;
+    results.forEach(function (r, i) {
+      if (r.status === 'fulfilled') {
+        drafts.push({ name: names[i], text: r.value });
+      } else {
+        info.failed[names[i]] = true;
+        if (isKeyError(r.reason)) info.badKey[names[i]] = true;
+        if (!firstErr) firstErr = r.reason;
+      }
+    });
+
+    if (!drafts.length) throw firstErr || makeErr('No reply from the AI.', 0);
+    if (drafts.length === 1) return drafts[0].text;
+
+    setStatus(prefix + 'checking facts and merging into one clean set...', 'busy');
+    try {
+      var judged = await runJudge(keys, buildJudgeSystem(), buildJudgePrompt(spec, drafts));
+      var judgedPages = splitPages(judged).length;
+      var best = bestDraft(drafts);
+      if (judgedPages < spec.minPages && splitPages(best.text).length >= spec.minPages) return best.text;
+      return judged;
+    } catch (e) {
+      return bestDraft(drafts).text;
+    }
+  }
+
+  function makePlan(val) {
+    if (val === 'auto') return { min: 3, max: 4, batches: [{ min: 3, max: 4 }] };
+    var n = parseInt(val, 10);
+    if (!(n >= 3)) n = 3;
+    if (n > 10) n = 10;
+    if (n <= 5) return { min: n, max: n, batches: [{ min: n, max: n }] };
+    var p1 = Math.ceil(n / 2);
+    var p2 = n - p1;
+    return { min: n, max: n, batches: [{ min: p1, max: p1 }, { min: p2, max: p2 }] };
+  }
+
+  async function buildAllPages(keys, plan, topic, subject, info) {
+    var all = [];
+    for (var b = 0; b < plan.batches.length; b++) {
+      var spec = {
+        topic: topic,
+        subject: subject,
+        partNo: b + 1,
+        partCount: plan.batches.length,
+        first: b === 0,
+        last: b === plan.batches.length - 1,
+        minPages: plan.batches[b].min,
+        maxPages: plan.batches[b].max,
+        tail: b > 0 ? tailOf(all) : ''
+      };
+      var text = await writeBatch(keys, spec, info);
+      var pages = fitPages(splitPages(text), spec);
+      if (!pages.length) throw makeErr('The AI reply could not be read. Please tap Generate again.', 0);
+      all = all.concat(pages);
+    }
+    return all;
   }
 
   async function generate(ev) {
     ev.preventDefault();
+    if (state.busy) return;
+
     var topic = el.topic.value.trim();
     if (!topic) {
       setStatus('Please enter a topic first.', 'error');
@@ -563,73 +612,46 @@
 
     var keys = getKeys();
     if (!keys.groq && !keys.gemini) {
-      keys = promptForKeys(false);
-    }
-    if (!keys.groq && !keys.gemini) {
-      setStatus('No API key saved. Tap "\uD83D\uDD11 API Keys" above to paste your Groq and/or Gemini API key.', 'error');
-      return;
+      promptAnyKey();
+      keys = getKeys();
+      if (!keys.groq && !keys.gemini) {
+        setStatus('Add an API key first: tap ' + KEY_ICON + ' API Keys.', 'error');
+        return;
+      }
     }
 
     var subject = el.subject.value.trim();
-    var chosenVal = el.lengthSelect.value;
-    var plan = decideSimplePlan(topic, chosenVal);
-    var targetPages = plan.pages;
-    var pages = [];
-    var modeUsed = '';
-    var scopeNote = '';
+    var plan = makePlan(el.lengthSelect.value);
+    var info = { failed: {}, badKey: {} };
 
+    state.busy = true;
     el.generateBtn.disabled = true;
-    showScope('');
     savePrefs();
 
+    var pages = [];
+    var err = null;
     try {
-      var brainTag = (keys.groq && keys.gemini) ? 'Groq + Gemini' : (keys.groq ? 'Groq' : 'Gemini');
+      pages = await buildAllPages(keys, plan, topic, subject, info);
+    } catch (e) {
+      err = e;
+    }
 
-      if (targetPages <= 5) {
-        setStatus('Asking ' + brainTag + ' for ' + targetPages + ' simple, easy-to-read pages...', 'busy');
-        var res = await generateDualBrainBatch(
-          keys, topic, subject, targetPages,
-          buildSingleBatchMessages(topic, subject, plan), 4500
-        );
-        modeUsed = res.modeLabel;
-        pages = splitPages(res.text, targetPages);
-      } else {
-        var p1Count = Math.ceil((targetPages - 1) / 2);
-        var remCount = targetPages - p1Count;
+    state.busy = false;
+    el.generateBtn.disabled = false;
 
-        setStatus('Part 1 (Pages 1–' + p1Count + ' of ' + targetPages + '): Asking ' + brainTag + ' for simple notes...', 'busy');
-        var r1 = await generateDualBrainBatch(
-          keys, topic, subject, p1Count,
-          buildSplitBatch1Messages(topic, subject, p1Count, plan), 4500
-        );
-        modeUsed = r1.modeLabel;
-        var pages1 = splitPages(r1.text, p1Count);
-        var tail = (pages1[pages1.length - 1] || r1.text).slice(-400);
+    var bad = [];
+    if (info.badKey.Groq) bad.push('Groq');
+    if (info.badKey.Gemini) bad.push('Gemini');
+    if (bad.length) {
+      setKeyMsg('Your ' + bad.join(' and ') + ' key was rejected. Tap ' + KEY_ICON + ' API Keys to update it.', 'error');
+    }
 
-        setStatus('Part 2 (Pages ' + (p1Count + 1) + '–' + targetPages + '): Asking ' + brainTag + ' for examples & Questions/Bits...', 'busy');
-        var r2 = await generateDualBrainBatch(
-          keys, topic, subject, remCount,
-          buildSplitBatch2Messages(topic, subject, p1Count, plan, tail), 4500
-        );
-        var pages2 = splitPages(r2.text, remCount);
-
-        pages = pages1.concat(pages2).slice(0, targetPages);
-      }
-
-      scopeNote = modeUsed + ' \u00B7 ' + plan.summary;
-      showScope(scopeNote);
-    } catch (err) {
-      el.generateBtn.disabled = false;
+    if (err || !pages.length) {
       setStatus('Failed: ' + friendlyError(err), 'error');
       return;
     }
 
-    el.generateBtn.disabled = false;
-
-    if (!pages.length) {
-      setStatus('The model reply could not be read. Please tap Generate again.', 'error');
-      return;
-    }
+    pages = pages.map(function (p, i) { return normalizePage(p, i, topic); });
 
     var note = {
       id: Date.now().toString(36),
@@ -637,21 +659,32 @@
       topic: topic,
       subject: subject,
       count: pages.length,
-      pages: pages,
-      scopeNote: scopeNote,
-      model: modeUsed
+      pages: pages
     };
 
     showNote(note);
     saveToHistory(note);
     renderHistory();
 
-    setStatus('Done: ' + pages.length + ' simple pages ready (Page ' + pages.length + ' has Important Questions & Bits). Tap Save as A4 PDF.', 'ok');
+    var problems = [];
+    if (pages.length < plan.min) problems.push('Got ' + pages.length + ' of ' + plan.min + ' pages.');
+    if (!/Bits Answer Key/i.test(pages[pages.length - 1])) problems.push('The last exam page may be incomplete.');
+
+    var failedNames = [];
+    if (info.failed.Groq) failedNames.push('Groq');
+    if (info.failed.Gemini) failedNames.push('Gemini');
+    var extra = failedNames.length ? (' (' + failedNames.join(' & ') + ' was unavailable, so the other AI handled it.)') : '';
+
+    if (problems.length) {
+      setStatus(problems.join(' ') + ' Tap Generate again if needed.' + extra, 'error');
+    } else {
+      setStatus('Done: ' + pages.length + ' pages ready. Tap Save as A4 PDF.' + extra, 'ok');
+    }
     el.notebook.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /* =====================================================
-     6. SAFE MARKDOWN RENDERER
+     7. SAFE MARKDOWN RENDERING (everything is escaped)
      ===================================================== */
   function esc(s) {
     return String(s)
@@ -665,16 +698,9 @@
     var t = esc(s);
     t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
     t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    t = t.replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, '$1<em>$2</em>');
+    t = t.replace(/(^|[^*\w])\*([A-Za-z][^*]*?)\*/g, '$1<em>$2</em>');
     return t;
   }
-
-  var RE_FENCE = /^\s*```/;
-  var RE_HEAD = /^\s*(#{1,4})\s+(.*?)\s*#*\s*$/;
-  var RE_HR = /^\s*([-*_])(\s*\1){2,}\s*$/;
-  var RE_QUOTE = /^\s*>/;
-  var RE_UL = /^\s*([-*\u2022])\s+/;
-  var RE_OL = /^\s*\d+[.)]\s+/;
 
   function isTableSep(l) {
     return l.indexOf('|') > -1 && l.indexOf('-') > -1 &&
@@ -696,7 +722,7 @@
     return false;
   }
 
-  function renderMarkdown(md, isFirstPage) {
+  function renderMarkdown(md) {
     var lines = md.split('\n');
     var out = [];
     var i = 0;
@@ -718,16 +744,13 @@
 
       m = line.match(RE_HEAD);
       if (m) {
-        if (isFirstPage && m[1].length === 1 && out.length === 0) {
-          out.push('<h1>' + inline(m[2]) + '</h1>');
-        } else {
-          out.push('<p><strong>' + inline(m[2]) + ':</strong></p>');
-        }
+        var lv = Math.min(m[1].length, 4);
+        out.push('<h' + lv + '>' + inline(m[2]) + '</h' + lv + '>');
         i++;
         continue;
       }
 
-      if (RE_HR.test(line)) { out.push('<hr>'); i++; continue; }
+      if (RE_HR.test(line)) { i++; continue; }
 
       if (RE_QUOTE.test(line)) {
         var q = [];
@@ -785,26 +808,49 @@
         para.push(lines[i].trim());
         i++;
       }
-      out.push('<p>' + inline(para.join(' ')) + '</p>');
+      var ptext = para.join(' ');
+      var isLabel = /^\*\*[^*]+:\*\*/.test(ptext) &&
+        !/^\*\*(?:Important (?:Short|Long)|Exam Bits|Bits Answer)/i.test(ptext);
+      if (isLabel && out.length && out[out.length - 1].indexOf('<h1>') !== 0) out.push('<hr>');
+      out.push('<p>' + inline(ptext) + '</p>');
     }
     return out.join('');
   }
 
   /* =====================================================
-     7. NOTEBOOK RENDERING
+     8. NOTEBOOK RENDERING
      ===================================================== */
   function renderNotebook(note) {
     el.pages.textContent = '';
+    var name = el.studentName.value.trim();
+    var total = note.pages.length;
 
     note.pages.forEach(function (md, idx) {
       var section = document.createElement('section');
       section.className = 'notebook-page';
 
+      var head = document.createElement('div');
+      head.className = 'page-head';
+      var phName = document.createElement('span');
+      phName.className = 'ph-name';
+      phName.textContent = name;
+      var phSubject = document.createElement('span');
+      phSubject.className = 'ph-subject';
+      phSubject.textContent = note.subject || note.topic;
+      head.appendChild(phName);
+      head.appendChild(phSubject);
+
       var content = document.createElement('div');
       content.className = 'page-content';
-      content.innerHTML = renderMarkdown(md, idx === 0);
+      content.innerHTML = renderMarkdown(stripHtml(md));
 
+      var num = document.createElement('div');
+      num.className = 'page-num';
+      num.textContent = 'Page ' + (idx + 1) + ' / ' + total;
+
+      section.appendChild(head);
       section.appendChild(content);
+      section.appendChild(num);
       el.pages.appendChild(section);
     });
   }
@@ -812,15 +858,20 @@
   function showNote(note) {
     state.current = note;
     renderNotebook(note);
-    if (note.scopeNote) showScope(note.scopeNote);
     el.actionBar.hidden = false;
   }
 
   /* =====================================================
-     8. COPY + PRINT
+     9. COPY + PRINT
      ===================================================== */
   function plainText(note) {
-    return note.topic + (note.subject ? ' (' + note.subject + ')' : '') + '\n\n' + note.pages.join('\n\n----------\n\n');
+    var parts = note.pages.map(function (p) {
+      return stripHtml(p)
+        .replace(/\*\*/g, '')
+        .replace(/^#\s+/gm, '')
+        .replace(/^>\s?/gm, '');
+    });
+    return note.topic + (note.subject ? ' (' + note.subject + ')' : '') + '\n\n' + parts.join('\n\n----------\n\n');
   }
 
   async function copyText() {
@@ -865,7 +916,7 @@
   }
 
   /* =====================================================
-     9. HISTORY (last 8)
+     10. HISTORY (last 8)
      ===================================================== */
   function loadHistory() {
     var h = lsGetJSON(HIST_STORE, []);
@@ -947,31 +998,35 @@
   }
 
   /* =====================================================
-     10. URL PARAMS (?groq=...&gemini=...&topic=...&subject=...)
+     11. URL PARAMS (?groq=&gemini=&topic=&subject=)
      ===================================================== */
   function readUrlParams() {
     try {
-      var url = new URL(window.location.href);
-      var g = (url.searchParams.get('groq') || url.searchParams.get('key') || '').trim();
-      var m = (url.searchParams.get('gemini') || '').trim();
-      var t = (url.searchParams.get('topic') || '').trim();
-      var s = (url.searchParams.get('subject') || '').trim();
-      var changed = false;
+      var params = new URLSearchParams(window.location.search);
+      var g = (params.get('groq') || '').trim();
+      var m = (params.get('gemini') || '').trim();
+      var t = (params.get('topic') || '').trim();
+      var s = (params.get('subject') || '').trim();
+      var hadKey = params.has('groq') || params.has('gemini');
 
-      if (g) { lsSet(GROQ_KEY_STORE, g); url.searchParams.delete('groq'); url.searchParams.delete('key'); changed = true; }
-      if (m) { lsSet(GEMINI_KEY_STORE, m); url.searchParams.delete('gemini'); changed = true; }
-      if (changed) {
-        window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
-        updateKeyStatusUI();
-      }
+      if (g && looksGroq(g)) lsSet(GROQ_STORE, g);
+      if (m && looksGemini(m)) lsSet(GEMINI_STORE, m);
       if (t) el.topic.value = t.slice(0, 200);
       if (s) el.subject.value = s.slice(0, 120);
-      if (t) setStatus('Topic filled from link. Tap Generate Textbook Notes.', 'ok');
+
+      if (hadKey) {
+        params.delete('groq');
+        params.delete('gemini');
+        var qs = params.toString();
+        window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+        setKeyMsg('Key saved from the link and removed from the address bar.', 'ok');
+      }
+      if (t) setStatus('Topic filled from the link. Tap Generate Notes.', 'ok');
     } catch (e) { /* ignore */ }
   }
 
   /* =====================================================
-     11. WIRING
+     12. WIRING
      ===================================================== */
   function onLookChange() {
     applyLook();
@@ -979,15 +1034,22 @@
   }
 
   function init() {
-    mountKeyControls();
     loadPrefs();
     readUrlParams();
+    refreshKeys();
     renderHistory();
+
+    el.keysBtn.addEventListener('click', manageKeys);
 
     el.fontSelect.addEventListener('change', onLookChange);
     el.inkSelect.addEventListener('change', onLookChange);
     el.paperSelect.addEventListener('change', onLookChange);
     el.lengthSelect.addEventListener('change', savePrefs);
+
+    el.studentName.addEventListener('input', function () {
+      savePrefs();
+      syncSampleHeader();
+    });
 
     el.noteForm.addEventListener('submit', generate);
 
