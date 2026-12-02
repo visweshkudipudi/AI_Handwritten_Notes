@@ -1,4 +1,4 @@
-/* PulseNotes AI - docs/style.css (v2: Pure Textbook Flow + 10-Page Support) */
+/* PulseNotes AI - docs/style.css (v3: Adaptive Diagrams/Graphs/Tables + Pure Textbook Flow) */
 /* Viswesh & Team, Dept of CSE */
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -24,7 +24,7 @@ body {
 }
 .brand { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.5px; }
 .brand-ai { color: #fca5a5; }
-.tagline { margin: 6px auto 0; max-width: 600px; font-size: 14.5px; opacity: 0.95; }
+.tagline { margin: 6px auto 0; max-width: 620px; font-size: 14.5px; opacity: 0.95; }
 .credit { margin: 6px 0 0; font-size: 12px; opacity: 0.8; }
 
 /* ---------- Layout & cards ---------- */
@@ -61,18 +61,11 @@ body {
 .input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18); }
 select.input { appearance: auto; }
 
-.row { display: flex; align-items: center; gap: 8px; }
-.row .input { flex: 1 1 auto; min-width: 0; }
-.btn-row { margin-top: 10px; flex-wrap: wrap; }
-.btn-row .btn { flex: 1 1 90px; }
-
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 
 .hint { margin: 10px 0 0; font-size: 13px; color: #64748b; }
-.hint.ok { color: #166534; }
-.hint.error { color: #b91c1c; }
 
-/* AI Topic Page Clarification Box */
+/* AI Topic Page & Format Clarification Box */
 .scope-box {
   margin-top: 12px;
   padding: 10px 12px;
@@ -110,18 +103,6 @@ select.input { appearance: auto; }
 .btn-ghost:hover { background: #f1f5f9; }
 .btn-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
 .btn-block { width: 100%; margin-top: 16px; }
-
-/* ---------- Badge ---------- */
-.badge {
-  display: inline-block;
-  padding: 4px 10px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  border-radius: 999px;
-}
-.badge-off { color: #4b5563; background: #e5e7eb; }
-.badge-on { color: #166534; background: #dcfce7; }
 
 /* ---------- Status line ---------- */
 .status { margin-top: 12px; min-height: 20px; font-size: 14px; color: #475569; }
@@ -376,7 +357,7 @@ select.input { appearance: auto; }
 }
 .page-content th { color: var(--ink-head); font-weight: 700; background: rgba(0, 0, 0, 0.04); }
 
-/* Inline SVG diagram: fixed 320px = 10 ruled lines */
+/* Inline SVG Diagrams & Plotted Graphs: fixed 320px = 10 ruled lines */
 .page-content svg {
   display: block;
   width: 100%;
@@ -390,6 +371,7 @@ select.input { appearance: auto; }
   font-family: var(--font);
 }
 .page-content svg [stroke]:not(text) { stroke: var(--ink-body); }
+.page-content svg circle[fill]:not([fill="none"]) { fill: var(--ink-head); }
 
 /* =====================================================
    PRINT (A4 PDF)
